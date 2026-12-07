@@ -134,7 +134,9 @@ bool PersistentClipboardHistory::flush(std::string *error) {
         },
         &committed,
         error,
-        /*nonBlocking=*/false);
+        /*nonBlocking=*/false,
+        /*timeoutMs=*/200,
+        /*recoverCorrupt=*/true);
     if (!ok) {
         return false;
     }
@@ -162,7 +164,9 @@ bool PersistentClipboardHistory::persist(std::string *error) {
         },
         &committed,
         error,
-        /*nonBlocking=*/true);
+        /*nonBlocking=*/true,
+        /*timeoutMs=*/200,
+        /*recoverCorrupt=*/true);
 
     if (!ok) {
         return false;

@@ -38,7 +38,8 @@ public:
         ClipboardHistory *committedHistory = nullptr,
         std::string *error = nullptr,
         bool nonBlocking = false,
-        int timeoutMs = 200);
+        int timeoutMs = 200,
+        bool recoverCorrupt = false);
 
     bool remove(std::size_t index);
     void clear();

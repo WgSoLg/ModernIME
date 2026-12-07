@@ -458,12 +458,13 @@ bool ClipboardHistory::updateFile(
     ClipboardHistory *committedHistory,
     std::string *error,
     bool nonBlocking,
-    int timeoutMs) {
+    int timeoutMs,
+    bool recoverCorrupt) {
     return withHistoryLock(path, error, nonBlocking, timeoutMs, [&] {
         // 3. Inside the lock: read latest state, apply mutation, and write back
         ClipboardHistory current;
         std::string loadError;
-        if (!current.loadInternal(path, &loadError, /*recoverCorrupt=*/true,
+        if (!current.loadInternal(path, &loadError, recoverCorrupt,
                                   /*lockAlreadyHeld=*/true)) {
             setError(error, "unable to load latest clipboard history: " + loadError);
             return false;
