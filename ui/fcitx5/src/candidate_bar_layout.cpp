@@ -186,6 +186,11 @@ CandidateBarMetrics CandidateBarMetrics::fromSettings(const core::ModernIMESetti
     metrics.candidateGap = gap;
     metrics.panelWidth += delta;
     metrics.canvasWidth += delta;
+    const double indexAllowance =
+        static_cast<double>(metrics.maxCandidates) *
+        candidateIndexGapForFontSize(settings.candidateFontSize);
+    metrics.panelWidth += indexAllowance;
+    metrics.canvasWidth += indexAllowance;
     const double scale = settings.candidateFontSize / 20.0;
     metrics.clipboardRowHeight *= scale;
     metrics.clipboardSelectedHeight *= scale;
@@ -487,6 +492,10 @@ int hitTestCandidate(const CandidateBarLayout &layout,
     }
 
     return -1;
+}
+
+double candidateIndexGapForFontSize(double fontSize) noexcept {
+    return std::clamp(std::round(fontSize * 0.10 * 2.0) / 2.0, 1.5, 3.0);
 }
 
 std::size_t candidateNumberPrefixLength(std::string_view displayText) noexcept {

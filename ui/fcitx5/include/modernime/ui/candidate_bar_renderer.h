@@ -59,6 +59,8 @@ struct RenderStyle final {
     Color selectedEdgeTop{0, 0, 0, 0}, selectedEdgeBottom{0, 0, 0, 0};
     Color selectedShadow{0, 0, 0, 0};
     Color panelLight{0, 0, 0, 0}, selectedLight{0, 0, 0, 0};
+    double candidateIndexGap = 2.0;
+    Color selectedIndex{1.0, 1.0, 1.0, 0.84};
 
     static RenderStyle reference();
     static RenderStyle fromSettings(const core::ModernIMESettings &settings);

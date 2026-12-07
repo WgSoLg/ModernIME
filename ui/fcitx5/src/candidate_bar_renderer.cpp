@@ -1,6 +1,7 @@
 #include "modernime/ui/candidate_bar_renderer.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string_view>
 
 namespace modernime::ui {
@@ -117,11 +118,16 @@ RenderStyle RenderStyle::reference() {
     style.panelTop = style.panelBottom = style.panel;
     style.borderTop = style.borderBottom = style.border;
     style.selectedTop = style.selectedBottom = style.selected;
+    style.candidateIndexGap = 2.0;
+    style.selectedIndex = {style.selectedText.red, style.selectedText.green,
+                           style.selectedText.blue, 0.84};
     return style;
 }
 
 RenderStyle RenderStyle::fromSettings(const core::ModernIMESettings &settings) {
     auto style = reference();
+    style.candidateIndexGap =
+        candidateIndexGapForFontSize(settings.candidateFontSize);
     for (auto *text : {&style.candidateText, &style.candidateNumberText, &style.preeditText,
                        &style.annotationText, &style.clipboardText, &style.clipboardSubmitIconText})
         text->family = settings.candidateFontFamily;
@@ -192,7 +198,10 @@ RenderStyle RenderStyle::fromSettings(const core::ModernIMESettings &settings) {
     style.borderTop = style.borderBottom = style.border;
     style.selectedTop = style.selectedBottom = style.selected;
     // High contrast keeps solid, unambiguous surfaces for every saved style.
-    if (settings.candidateTheme == core::CandidateTheme::HighContrast) return style;
+    if (settings.candidateTheme == core::CandidateTheme::HighContrast) {
+        style.selectedIndex = style.selectedText;
+        return style;
+    }
     const bool dark = style.panel.red + style.panel.green + style.panel.blue < 1.5;
     const Color white{1, 1, 1, 1}, black{0, 0, 0, 1};
     if (settings.candidateStyle == core::CandidateStyle::Minimal) {
@@ -235,6 +244,8 @@ RenderStyle RenderStyle::fromSettings(const core::ModernIMESettings &settings) {
         style.selectedEdgeTop = {1, 1, 1, dark ? 0.70 : 0.40};
         style.selectedEdgeBottom = {1, 1, 1, dark ? 0.08 : 0.04};
     }
+    style.selectedIndex = {style.selectedText.red, style.selectedText.green,
+                           style.selectedText.blue, 0.84};
     return style;
 }
 
@@ -301,7 +312,9 @@ void CandidateBarRenderer::render(RenderSurface &surface,
                 : surface.textMetrics(candidate.annotation, style.annotationText);
         const auto valueWidth = prefixMetrics.width + hintMetrics.width +
                                 suffixMetrics.width;
-        const auto textWidth = indexMetrics.width + valueWidth +
+        const double indexGap =
+            (!indexText.empty() && !valueText.empty()) ? style.candidateIndexGap : 0.0;
+        const auto textWidth = indexMetrics.width + indexGap + valueWidth +
                                (candidate.annotation.empty() ? 0.0 : annotationMetrics.width);
         const auto textX = textWidth <= textBounds.width
                                ? textBounds.x +
@@ -323,13 +336,13 @@ void CandidateBarRenderer::render(RenderSurface &surface,
                  : std::max({indexMetrics.baseline, valueBaseline,
                              annotationMetrics.baseline}));
         const auto color = candidate.selected ? style.selectedText : style.text;
-        const auto numberColor = candidate.selected ? style.selectedText
+        const auto numberColor = candidate.selected ? style.selectedIndex
                                                      : style.preedit;
         const auto annotationColor =
             candidate.selected ? style.selectedAnnotation : style.annotation;
         surface.text(indexText, textX, baseline, style.candidateNumberText,
                      numberColor);
-        double valueX = textX + indexMetrics.width;
+        double valueX = textX + indexMetrics.width + indexGap;
         surface.text(valuePrefix, valueX, baseline, style.candidateText, color);
         valueX += prefixMetrics.width;
         if (!candidate.hint.empty()) {

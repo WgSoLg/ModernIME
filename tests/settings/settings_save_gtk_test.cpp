@@ -163,16 +163,19 @@ int main(int argc, char **argv) {
         auto *themeDark = targetWidget("candidate-theme-dark");
         auto *themeRose = targetWidget("candidate-theme-rose");
         auto *spacing = targetWidget("candidate-spacing");
+        auto *spacingCompact = targetWidget("candidate-spacing-compact");
         auto *clientTheme = targetWidget("client-theme");
         auto *shape = targetWidget("candidate-shape");
-        assert(font && themeDark && themeRose && spacing && clientTheme && shape);
+        auto *shapeCapsule = targetWidget("candidate-shape-capsule");
+        assert(font && themeDark && themeRose && spacing && spacingCompact &&
+               clientTheme && shape && shapeCapsule);
         const auto beforeAppearance = currentSettingsHash(paths.settingsFile);
         auto *description = pango_font_description_from_string("DejaVu Sans 20");
         gtk_font_chooser_set_font_desc(GTK_FONT_CHOOSER(font), description);
         pango_font_description_free(description);
         g_signal_emit_by_name(font, "font-set");
         gtk_button_clicked(GTK_BUTTON(themeDark));
-        modernime::settings::setSettingsChoiceActive(spacing, 0);
+        gtk_button_clicked(GTK_BUTTON(spacingCompact));
         modernime::settings::setSettingsChoiceActive(clientTheme, 2);
         const auto afterNight = waitForAutoSave(paths.settingsFile, beforeAppearance, window);
         const auto saved = modernime::core::SettingsStore::load(paths.settingsFile);
@@ -186,7 +189,7 @@ int main(int argc, char **argv) {
             assert(!(saved.settings.fuzzyPinyin.*option.member));
         // Select a swatch through the actual color swatch tile.
         gtk_button_clicked(GTK_BUTTON(themeRose));
-        modernime::settings::setSettingsChoiceActive(shape, 2);
+        gtk_button_clicked(GTK_BUTTON(shapeCapsule));
         modernime::settings::setSettingsChoiceActive(clientTheme, 4);
         const auto afterRose = waitForAutoSave(paths.settingsFile, afterNight, window);
         const auto preset = modernime::core::SettingsStore::load(paths.settingsFile);

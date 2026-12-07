@@ -539,8 +539,10 @@ struct ModernIMEUserInterface::Impl final {
         if (prefixLen == 0) {
             width = textWidth(value, style.candidateText);
         } else {
+            const double gap = prefixLen < value.size() ? style.candidateIndexGap : 0.0;
             width = textWidth(value.substr(0, prefixLen),
                               style.candidateNumberText) +
+                    gap +
                     textWidth(value.substr(prefixLen),
                               style.candidateText);
         }

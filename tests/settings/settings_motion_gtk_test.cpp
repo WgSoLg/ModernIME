@@ -108,9 +108,17 @@ int main(int argc, char **argv) {
         auto *theme = find(window, "client-theme");
         auto *candidate = find(window, "candidate-theme");
         auto *shape = find(window, "candidate-shape");
+        auto *shapeSquare = find(window, "candidate-shape-square");
+        auto *shapeCapsule = find(window, "candidate-shape-capsule");
         auto *length = find(window, "candidate-page-size");
         auto *spacing = find(window, "candidate-spacing");
-        assert(theme && candidate && shape && length && spacing);
+        auto *spacingSpacious = find(window, "candidate-spacing-spacious");
+        auto *backdropDark = find(window, "candidate-preview-backdrop-dark");
+        auto *backdropLight = find(window, "candidate-preview-backdrop-light");
+        auto *backdropAuto = find(window, "candidate-preview-backdrop-auto");
+        assert(theme && candidate && shape && shapeSquare && shapeCapsule &&
+               length && spacing && spacingSpacious &&
+               backdropDark && backdropLight && backdropAuto);
         const auto activeCandidateTheme = [&] {
             for (std::size_t i = 0; i < core::kCandidateThemes.size(); ++i) {
                 auto *tile = find(window, "candidate-theme-" + std::string(core::kCandidateThemes[i].key));
@@ -198,11 +206,14 @@ int main(int argc, char **argv) {
         selectCandidateTheme(0);
         frames(230);
         record("深海夜界面-浅色候选栏");
-        settings::setSettingsChoiceActive(shape, 2);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(backdropLight), TRUE);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(backdropDark), TRUE);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(backdropAuto), TRUE);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(shapeCapsule), TRUE);
         settings::setSettingsChoiceActive(length, 0);
         frames(40);
         settings::setSettingsChoiceActive(length, 6);
-        settings::setSettingsChoiceActive(spacing, 2);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(spacingSpacious), TRUE);
         frames(250);
         settings::setSettingsChoiceActive(theme, 1);
         assert(revealing());
@@ -217,7 +228,7 @@ int main(int argc, char **argv) {
         settings::setSettingsChoiceActive(theme, 6);
         assert(!revealing());
         settings::setSettingsChoiceActive(theme, 5);
-        settings::setSettingsChoiceActive(shape, 1);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(shapeSquare), TRUE);
         assert(!revealing());
         frames(30);
         g_object_set(gtkSettings, "gtk-enable-animations", TRUE, nullptr);

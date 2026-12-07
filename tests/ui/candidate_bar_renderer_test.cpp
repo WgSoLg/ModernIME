@@ -89,16 +89,21 @@ int main() {
     assertTrue(surface.rects[0].x == 0.0 && surface.rects[0].y == 6.0,
                "shadow extends below and around the panel");
     assertTrue(surface.textX.size() == 6, "candidate text positions are recorded");
-    assertTrue(surface.textX[0] == 14.0 && surface.textX[1] == 22.0,
+    assertTrue(surface.textX[0] == 13.0 && surface.textX[1] == 23.0,
                "selected candidate text is centered in its pill");
-    assertTrue(surface.textX[2] == 82.0 && surface.textX[3] == 90.0,
+    assertTrue(surface.textX[2] == 81.0 && surface.textX[3] == 91.0,
                "normal candidate text is centered in its slot");
+    assertTrue(surface.textX[1] - (surface.textX[0] + 8.0) == style.candidateIndexGap &&
+                   surface.textX[3] - (surface.textX[2] + 8.0) == style.candidateIndexGap,
+               "candidate index and value keep the configured index gap");
     assertTrue(surface.textSizes[0] == 16.0 && surface.textSizes[1] == 19.0,
                "candidate index is smaller than candidate text");
     assertTrue(surface.textColors[0].red == style.selectedText.red &&
                    surface.textColors[0].green == style.selectedText.green &&
-                   surface.textColors[0].blue == style.selectedText.blue,
-               "selected index retains the same contrast as its candidate");
+                   surface.textColors[0].blue == style.selectedText.blue &&
+                   surface.textColors[0].alpha == style.selectedIndex.alpha &&
+                   surface.textColors[0].alpha < 1.0,
+               "selected index keeps selected text hue with gentle hierarchy");
     assertTrue(surface.textColors[2].red > surface.textColors[3].red &&
                    surface.textColors[2].green > surface.textColors[3].green &&
                    surface.textColors[2].blue > surface.textColors[3].blue,
@@ -127,6 +132,17 @@ int main() {
     for (const auto &theme : modernime::core::kCandidateThemes) {
         settings.candidateTheme = theme.value;
         const auto palette = modernime::ui::RenderStyle::fromSettings(settings);
+        assertTrue(palette.selectedIndex.red == palette.selectedText.red &&
+                       palette.selectedIndex.green == palette.selectedText.green &&
+                       palette.selectedIndex.blue == palette.selectedText.blue,
+                   "selected index matches selected text hue across every theme");
+        if (theme.value == modernime::core::CandidateTheme::HighContrast) {
+            assertTrue(palette.selectedIndex.alpha == 1.0,
+                       "high contrast preserves full selected index opacity");
+        } else {
+            assertTrue(palette.selectedIndex.alpha < 1.0,
+                       "standard themes softly de-emphasize the selected index");
+        }
         assertTrue(contrast(palette.panel, palette.text) >= 4.5 &&
                        contrast(palette.selected, palette.selectedText) >= 4.5,
                    "every candidate palette keeps normal and selected text readable");

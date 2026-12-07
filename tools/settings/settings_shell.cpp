@@ -456,14 +456,18 @@ private:
         gtk_widget_set_size_request(sidebar, 196, -1);
         gtk_widget_set_hexpand(sidebar, FALSE);
 
-        auto *brandBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
-        gtk_widget_set_margin_start(brandBox, 16);
+        auto *brandBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
+        gtk_widget_set_margin_start(brandBox, 14);
+        gtk_widget_set_margin_end(brandBox, 12);
         gtk_widget_set_margin_top(brandBox, 12);
         gtk_widget_set_margin_bottom(brandBox, 14);
+        auto *brandIcon = createSettingsBrandIcon(22);
+        gtk_box_pack_start(GTK_BOX(brandBox), brandIcon, FALSE, FALSE, 0);
         auto *brandLabel = gtk_label_new(nullptr);
         addStyleClass(brandLabel, "modernime-brand");
         gtk_label_set_text(GTK_LABEL(brandLabel), "ModernIME");
         gtk_widget_set_halign(brandLabel, GTK_ALIGN_START);
+        gtk_widget_set_valign(brandLabel, GTK_ALIGN_CENTER);
         gtk_box_pack_start(GTK_BOX(brandBox), brandLabel, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(sidebar), brandBox, FALSE, FALSE, 0);
 
@@ -563,14 +567,25 @@ private:
         gtk_container_add(GTK_CONTAINER(navScroller), navBox);
         gtk_box_pack_start(GTK_BOX(sidebar), navScroller, TRUE, TRUE, 0);
 
-        auto *versionButton = gtk_button_new_with_label("ModernIME v" MODERNIME_VERSION);
+        auto *versionButton = gtk_button_new();
         addStyleClass(versionButton, "modernime-sidebar-version");
         gtk_button_set_relief(GTK_BUTTON(versionButton), GTK_RELIEF_NONE);
         gtk_widget_set_focus_on_click(versionButton, FALSE);
-        gtk_widget_set_halign(versionButton, GTK_ALIGN_START);
-        gtk_widget_set_margin_start(versionButton, 16);
-        gtk_widget_set_margin_bottom(versionButton, 14);
+        gtk_widget_set_halign(versionButton, GTK_ALIGN_FILL);
+        gtk_widget_set_hexpand(versionButton, TRUE);
+        gtk_widget_set_margin_start(versionButton, 10);
+        gtk_widget_set_margin_end(versionButton, 10);
+        gtk_widget_set_margin_bottom(versionButton, 12);
         gtk_widget_set_margin_top(versionButton, 8);
+        auto *versionRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        auto *versionLabel = gtk_label_new("ModernIME v" MODERNIME_VERSION);
+        gtk_label_set_xalign(GTK_LABEL(versionLabel), 0.0F);
+        gtk_widget_set_hexpand(versionLabel, TRUE);
+        gtk_box_pack_start(GTK_BOX(versionRow), versionLabel, TRUE, TRUE, 0);
+        auto *versionChevron = gtk_image_new_from_icon_name("go-next-symbolic", GTK_ICON_SIZE_MENU);
+        addStyleClass(versionChevron, "modernime-sidebar-version-chevron");
+        gtk_box_pack_end(GTK_BOX(versionRow), versionChevron, FALSE, FALSE, 0);
+        gtk_container_add(GTK_CONTAINER(versionButton), versionRow);
         setAccessibleWidgetText(versionButton, "版本与更新", "打开更新与版本信息页面");
         g_signal_connect(versionButton, "clicked", G_CALLBACK(+[](GtkButton *, gpointer data) {
             static_cast<Impl *>(data)->show(SettingsPageId::Updates, {});

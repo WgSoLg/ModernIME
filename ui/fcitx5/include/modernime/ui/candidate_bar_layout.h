@@ -120,6 +120,8 @@ int hitTestCandidate(const CandidateBarLayout &layout,
                      const CandidateBarMetrics &metrics,
                      double x, double y) noexcept;
 
+double candidateIndexGapForFontSize(double fontSize) noexcept;
+
 std::size_t candidateNumberPrefixLength(std::string_view displayText) noexcept;
 
 } // namespace modernime::ui
