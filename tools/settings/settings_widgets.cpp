@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -543,7 +544,101 @@ GtkWidget *createSettingsPageIcon(SettingsPageId page, int size) {
 }
 
 namespace {
+struct BrandIconCache final {
+    int pixels = 0;
+    int scale = 0;
+    cairo_surface_t *surface = nullptr;
+
+    ~BrandIconCache() {
+        if (surface != nullptr) {
+            cairo_surface_destroy(surface);
+        }
+    }
+};
+
+cairo_surface_t *loadBrandIconSurface(int size, int scale) {
+    const int target = std::max(1, size) * std::max(1, scale);
+    std::vector<std::filesystem::path> iconRoots;
+    std::error_code ec;
+    const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+    if (!ec && exe.has_parent_path() && exe.parent_path().filename() == "bin") {
+        iconRoots.push_back(exe.parent_path().parent_path() / "share/icons/hicolor");
+    }
+#ifdef MODERNIME_INSTALL_PREFIX
+    if (std::string_view(MODERNIME_INSTALL_PREFIX).size() > 0) {
+        iconRoots.push_back(std::filesystem::path(MODERNIME_INSTALL_PREFIX) / "share/icons/hicolor");
+    }
+#endif
+    if (const char *dataHome = std::getenv("XDG_DATA_HOME"); dataHome != nullptr && *dataHome != '\0') {
+        iconRoots.push_back(std::filesystem::path(dataHome) / "icons/hicolor");
+    }
+    if (const char *home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        iconRoots.push_back(std::filesystem::path(home) / ".local/share/icons/hicolor");
+    }
+    iconRoots.push_back("/usr/local/share/icons/hicolor");
+    iconRoots.push_back("/usr/share/icons/hicolor");
+
+    GdkPixbuf *pixbuf = nullptr;
+    for (const auto &root : iconRoots) {
+        for (const char *res : {"128x128", "256x256", "64x64", "512x512"}) {
+            const auto candidate = root / res / "apps/modernime.png";
+            if (std::filesystem::is_regular_file(candidate, ec)) {
+                pixbuf = gdk_pixbuf_new_from_file(candidate.c_str(), nullptr);
+                if (pixbuf != nullptr) {
+                    break;
+                }
+            }
+        }
+        if (pixbuf != nullptr) {
+            break;
+        }
+    }
+    if (pixbuf == nullptr) {
+        if (auto *theme = gtk_icon_theme_get_default()) {
+            pixbuf = gtk_icon_theme_load_icon_for_scale(
+                theme, "modernime", size, scale, GTK_ICON_LOOKUP_FORCE_SIZE, nullptr);
+        }
+    }
+    if (pixbuf == nullptr) {
+        return nullptr;
+    }
+
+    GdkPixbuf *scaled = pixbuf;
+    if (gdk_pixbuf_get_width(pixbuf) != target || gdk_pixbuf_get_height(pixbuf) != target) {
+        if (auto *resampled = gdk_pixbuf_scale_simple(pixbuf, target, target, GDK_INTERP_HYPER)) {
+            scaled = resampled;
+        }
+    }
+    cairo_surface_t *surface = gdk_cairo_surface_create_from_pixbuf(scaled, scale, nullptr);
+    if (scaled != pixbuf) {
+        g_object_unref(scaled);
+    }
+    g_object_unref(pixbuf);
+    return surface;
+}
+
 gboolean drawSettingsBrandIcon(GtkWidget *widget, cairo_t *cr, gpointer) {
+    int pixels = 24;
+    gtk_widget_get_size_request(widget, &pixels, nullptr);
+    const int scale = std::max(1, gtk_widget_get_scale_factor(widget));
+    constexpr const char *kCacheKey = "modernime-brand-icon-cache";
+    auto *cache = static_cast<BrandIconCache *>(g_object_get_data(G_OBJECT(widget), kCacheKey));
+    if (cache == nullptr || cache->pixels != pixels || cache->scale != scale) {
+        auto *fresh = new BrandIconCache{pixels, scale, loadBrandIconSurface(pixels, scale)};
+        g_object_set_data_full(G_OBJECT(widget), kCacheKey, fresh,
+                               +[](gpointer data) { delete static_cast<BrandIconCache *>(data); });
+        cache = fresh;
+    }
+    const double originX = (gtk_widget_get_allocated_width(widget) - pixels) / 2.0;
+    const double originY = (gtk_widget_get_allocated_height(widget) - pixels) / 2.0;
+    if (cache->surface != nullptr) {
+        cairo_save(cr);
+        cairo_set_source_surface(cr, cache->surface, originX, originY);
+        cairo_paint(cr);
+        cairo_restore(cr);
+        return FALSE;
+    }
+
     auto *context = gtk_widget_get_style_context(widget);
     GdkRGBA bg{0.22, 0.41, 0.83, 1.0};
     GdkRGBA fg{1.0, 1.0, 1.0, 1.0};
@@ -551,11 +646,8 @@ gboolean drawSettingsBrandIcon(GtkWidget *widget, cairo_t *cr, gpointer) {
         gtk_style_context_get_color(context, gtk_widget_get_state_flags(widget), &bg);
     }
     gtk_style_context_lookup_color(context, "theme_selected_fg_color", &fg);
-    int pixels = 24;
-    gtk_widget_get_size_request(widget, &pixels, nullptr);
     cairo_save(cr);
-    cairo_translate(cr, (gtk_widget_get_allocated_width(widget) - pixels) / 2.0,
-                    (gtk_widget_get_allocated_height(widget) - pixels) / 2.0);
+    cairo_translate(cr, originX, originY);
     cairo_scale(cr, pixels / 24.0, pixels / 24.0);
     constexpr double pi = 3.141592653589793;
     constexpr double r = 6.2;
