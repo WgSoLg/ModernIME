@@ -457,11 +457,11 @@ private:
         gtk_widget_set_hexpand(sidebar, FALSE);
 
         auto *brandBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
-        gtk_widget_set_margin_start(brandBox, 14);
-        gtk_widget_set_margin_end(brandBox, 12);
+        gtk_widget_set_margin_start(brandBox, 10);
+        gtk_widget_set_margin_end(brandBox, 10);
         gtk_widget_set_margin_top(brandBox, 12);
         gtk_widget_set_margin_bottom(brandBox, 14);
-        auto *brandIcon = createSettingsBrandIcon(22);
+        auto *brandIcon = createSettingsBrandIcon(24);
         gtk_box_pack_start(GTK_BOX(brandBox), brandIcon, FALSE, FALSE, 0);
         auto *brandLabel = gtk_label_new(nullptr);
         addStyleClass(brandLabel, "modernime-brand");
@@ -523,16 +523,14 @@ private:
             gtk_button_set_relief(GTK_BUTTON(button), GTK_RELIEF_NONE);
             gtk_widget_set_focus_on_click(button, FALSE);
             gtk_widget_set_hexpand(button, TRUE);
-            gtk_widget_set_margin_start(button, 6);
-            gtk_widget_set_margin_end(button, 6);
+            gtk_widget_set_margin_start(button, 10);
+            gtk_widget_set_margin_end(button, 10);
             gtk_widget_set_margin_top(button, 1);
             gtk_widget_set_margin_bottom(button, 1);
-            if (definition.id == SettingsPageId::Dictionary || definition.id == SettingsPageId::Diagnostics)
-                gtk_widget_set_margin_top(button, 8);
 
             auto *btnBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-            gtk_widget_set_margin_start(btnBox, 8);
-            gtk_widget_set_margin_end(btnBox, 8);
+            gtk_widget_set_margin_start(btnBox, 4);
+            gtk_widget_set_margin_end(btnBox, 4);
             gtk_widget_set_margin_top(btnBox, 1);
             gtk_widget_set_margin_bottom(btnBox, 1);
 

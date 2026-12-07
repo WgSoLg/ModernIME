@@ -499,28 +499,20 @@ GtkWidget *createSettingsPageIcon(SettingsPageId page, int size) {
             cairo_stroke(cr);
             break;
         case SettingsPageId::Learning:
-            cairo_save(cr);
-            cairo_scale(cr, 24.0 / 16.0, 24.0 / 16.0);
-            cairo_set_line_width(cr, 1.15);
-            cairo_move_to(cr, 8, 3.2);
-            cairo_curve_to(cr, 7.5, 1.1, 4.5, 1.1, 4, 3.1);
-            cairo_curve_to(cr, 1.6, 3.1, 1, 5.9, 2.5, 7.3);
-            cairo_curve_to(cr, .9, 9.3, 2, 11.9, 4.1, 12);
-            cairo_curve_to(cr, 4.5, 14.4, 7.4, 14.5, 8, 12.5);
-            cairo_curve_to(cr, 8.6, 14.5, 11.5, 14.4, 11.9, 12);
-            cairo_curve_to(cr, 14, 11.9, 15.1, 9.3, 13.5, 7.3);
-            cairo_curve_to(cr, 15, 5.9, 14.4, 3.1, 12, 3.1);
-            cairo_curve_to(cr, 11.5, 1.1, 8.5, 1.1, 8, 3.2);
-            cairo_line_to(cr, 8, 12.5);
-            cairo_move_to(cr, 4.2, 5.1);
-            cairo_curve_to(cr, 5.9, 5.2, 6.2, 6.4, 5.6, 7.5);
-            cairo_move_to(cr, 11.8, 5.1);
-            cairo_curve_to(cr, 10.1, 5.2, 9.8, 6.4, 10.4, 7.5);
-            cairo_move_to(cr, 4.6, 10.4);
-            cairo_curve_to(cr, 5.8, 9.4, 7.3, 9.8, 8, 11);
-            cairo_curve_to(cr, 8.7, 9.8, 10.2, 9.4, 11.4, 10.4);
+            // Two 4-point sparkles: clean, legible at 16px and 18px.
+            cairo_move_to(cr, 10.0, 5.2);
+            cairo_curve_to(cr, 10.6, 11.2, 11.8, 12.4, 17.8, 13.0);
+            cairo_curve_to(cr, 11.8, 13.6, 10.6, 14.8, 10.0, 20.8);
+            cairo_curve_to(cr, 9.4, 14.8, 8.2, 13.6, 2.2, 13.0);
+            cairo_curve_to(cr, 8.2, 12.4, 9.4, 11.2, 10.0, 5.2);
+            cairo_close_path(cr);
             cairo_stroke(cr);
-            cairo_restore(cr);
+            cairo_set_line_width(cr, 1.55);
+            cairo_move_to(cr, 18.5, 3.2);
+            cairo_line_to(cr, 18.5, 8.8);
+            cairo_move_to(cr, 15.7, 6.0);
+            cairo_line_to(cr, 21.3, 6.0);
+            cairo_stroke(cr);
             break;
         case SettingsPageId::Updates:
             cairo_move_to(cr, 12.0, 15.2);
@@ -559,19 +551,19 @@ gboolean drawSettingsBrandIcon(GtkWidget *widget, cairo_t *cr, gpointer) {
         gtk_style_context_get_color(context, gtk_widget_get_state_flags(widget), &bg);
     }
     gtk_style_context_lookup_color(context, "theme_selected_fg_color", &fg);
-    int pixels = 22;
+    int pixels = 24;
     gtk_widget_get_size_request(widget, &pixels, nullptr);
     cairo_save(cr);
     cairo_translate(cr, (gtk_widget_get_allocated_width(widget) - pixels) / 2.0,
                     (gtk_widget_get_allocated_height(widget) - pixels) / 2.0);
     cairo_scale(cr, pixels / 24.0, pixels / 24.0);
     constexpr double pi = 3.141592653589793;
-    constexpr double r = 24.0 * 0.27;
+    constexpr double r = 6.2;
     cairo_new_sub_path(cr);
-    cairo_arc(cr, 24.0 - r, r, r, -pi / 2.0, 0);
-    cairo_arc(cr, 24.0 - r, 24.0 - r, r, 0, pi / 2.0);
-    cairo_arc(cr, r, 24.0 - r, r, pi / 2.0, pi);
-    cairo_arc(cr, r, r, r, pi, 3.0 * pi / 2.0);
+    cairo_arc(cr, 23.5 - r, 0.5 + r, r, -pi / 2.0, 0);
+    cairo_arc(cr, 23.5 - r, 23.5 - r, r, 0, pi / 2.0);
+    cairo_arc(cr, 0.5 + r, 23.5 - r, r, pi / 2.0, pi);
+    cairo_arc(cr, 0.5 + r, 0.5 + r, r, pi, 3.0 * pi / 2.0);
     cairo_close_path(cr);
     gdk_cairo_set_source_rgba(cr, &bg);
     cairo_fill(cr);
@@ -579,15 +571,25 @@ gboolean drawSettingsBrandIcon(GtkWidget *widget, cairo_t *cr, gpointer) {
     gdk_cairo_set_source_rgba(cr, &fg);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    // Bold geometric "M" + serif "I" echoing the ModernIME brand mark.
+    cairo_set_line_width(cr, 2.4);
+    cairo_move_to(cr, 5.0, 16.8);
+    cairo_line_to(cr, 5.0, 7.6);
+    cairo_line_to(cr, 9.9, 12.4);
+    cairo_line_to(cr, 14.8, 7.6);
+    cairo_line_to(cr, 14.8, 16.8);
+    cairo_stroke(cr);
+
     cairo_set_line_width(cr, 1.9);
-    cairo_move_to(cr, 12.0, 5.4);
-    cairo_line_to(cr, 12.0, 7.4);
-    cairo_move_to(cr, 6.4, 8.8);
-    cairo_line_to(cr, 17.6, 8.8);
-    cairo_move_to(cr, 14.8, 9.0);
-    cairo_curve_to(cr, 14.0, 13.4, 11.2, 16.4, 6.8, 18.2);
-    cairo_move_to(cr, 9.3, 11.6);
-    cairo_curve_to(cr, 11.6, 14.6, 14.0, 16.8, 17.2, 18.2);
+    cairo_move_to(cr, 18.6, 9.6);
+    cairo_line_to(cr, 18.6, 16.8);
+    cairo_stroke(cr);
+
+    cairo_set_line_width(cr, 1.5);
+    cairo_move_to(cr, 17.4, 9.6);
+    cairo_line_to(cr, 19.8, 9.6);
+    cairo_move_to(cr, 17.4, 16.8);
+    cairo_line_to(cr, 19.8, 16.8);
     cairo_stroke(cr);
     cairo_restore(cr);
     return FALSE;

@@ -38,7 +38,7 @@ int settingsChoiceActive(GtkWidget *choice);
 void setSettingsChoiceActive(GtkWidget *choice, int index);
 enum class SettingsStatusArt { Release, Input };
 GtkWidget *createSettingsStatusArt(SettingsStatusArt kind);
-GtkWidget *createSettingsBrandIcon(int size = 22);
+GtkWidget *createSettingsBrandIcon(int size = 24);
 GtkWidget *createSettingsPageIcon(SettingsPageId page, int size = 16);
 std::string_view settingsStyles();
 void setAccessibleWidgetText(GtkWidget *widget, std::string_view name,
