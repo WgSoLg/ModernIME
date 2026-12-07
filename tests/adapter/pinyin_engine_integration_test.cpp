@@ -102,6 +102,22 @@ void testShuangpinController(const std::filesystem::path &directory) {
     type("k");
     assertTrue(controller.handle({modernime::fcitx5::KeyKind::Space, 0, 0}) &&
                host.commits.back() == "你好", "editing after switch uses new scheme");
+
+    // Regression: With shuangpinMode=true, typing 'v' then pressing Digit '1' or Punctuation '.'
+    // selects candidate 1 or commits with '。' instead of entering V-mode money/decimal input.
+    controllerOptions.shuangpinMode = true;
+    controller.setOptions(controllerOptions);
+    controller.reset();
+    type("v");
+    assertTrue(!controller.page().items.empty(), "v initial has candidates in shuangpin");
+    const std::string topVCand = controller.page().items.front().text;
+    assertTrue(controller.handle({modernime::fcitx5::KeyKind::Digit, 0, '1'}) &&
+                   host.commits.back() == topVCand && controller.page().rawInput.empty(),
+               "shuangpin v + Digit 1 selects first candidate instead of V-mode v1");
+    type("v");
+    assertTrue(controller.handle({modernime::fcitx5::KeyKind::Punctuation, '.', 0}) &&
+                   controller.page().rawInput.empty() && host.commits.back() == "。",
+               "shuangpin v + '.' commits candidate with full-width period instead of V-mode decimal");
 }
 
 void testColdPagingController(const std::filesystem::path &directory) {

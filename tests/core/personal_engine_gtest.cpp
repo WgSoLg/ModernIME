@@ -156,6 +156,14 @@ TEST(PersonalEngineTest, InjectableClockTauHalfLifeAnd30DayDecay) {
         1.0f + cfg.alpha * std::log(4.0f + 1.0f);
     EXPECT_NEAR(at_t0[0].dynamic_score, expected_base_plus_freq + cfg.beta, 1e-4f);
 
+    // 时钟回拨 2 秒：beta 新鲜度奖励按 delta_t=0 保持，不瞬间归零
+    current_time -= 2U;
+    const auto at_rollback = engine.QueryCandidates(key);
+    ASSERT_EQ(at_rollback.size(), 1u);
+    EXPECT_NEAR(at_rollback[0].dynamic_score,
+                expected_base_plus_freq + cfg.beta, 1e-4f);
+    current_time += 2U;
+
     // 快进恰好 1 个半衰期（7 天）：时间衰减项必须严格等于 0.5 * beta = 1.25
     engine.AdvanceClock(7 * 86400);
     const auto at_7d = engine.QueryCandidates(key);

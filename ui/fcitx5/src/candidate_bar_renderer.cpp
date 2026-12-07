@@ -253,12 +253,15 @@ void CandidateBarRenderer::render(RenderSurface &surface,
         const Rect textBounds = candidate.selected ? layout.selectedPill
                                                    : candidate.bounds;
         const std::string_view displayText = candidate.displayText;
-        const auto separator = displayText.find('.');
-        const auto indexText = separator != std::string_view::npos
-                                   ? displayText.substr(0, separator + 1)
+        const std::size_t prefixLen = candidate.indexPrefixLength.has_value()
+                                          ? std::min(*candidate.indexPrefixLength,
+                                                     displayText.size())
+                                          : candidateNumberPrefixLength(displayText);
+        const auto indexText = prefixLen > 0
+                                   ? displayText.substr(0, prefixLen)
                                    : std::string_view{};
-        const auto valueText = separator != std::string_view::npos
-                                   ? displayText.substr(separator + 1)
+        const auto valueText = prefixLen > 0
+                                   ? displayText.substr(prefixLen)
                                    : displayText;
         // 易错音内联读音提示：在词部分第 hintAfterChar 个 UTF-8 码点之后切分
         // （前缀含 hintAfterChar+1 个字），以小号注音字体绘制该字正确读音

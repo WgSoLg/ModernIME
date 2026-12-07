@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -79,6 +80,7 @@ struct CandidateGeometry final {
     // 部分（不含序号）第几个 UTF-8 码点之后插入 hint。
     std::string hint;
     std::size_t hintAfterChar = 0;
+    std::optional<std::size_t> indexPrefixLength;
 
     CandidateGeometry() = default;
     CandidateGeometry(Rect boundsVal, std::string displayVal,
@@ -117,5 +119,7 @@ struct CandidateBarLayout final {
 int hitTestCandidate(const CandidateBarLayout &layout,
                      const CandidateBarMetrics &metrics,
                      double x, double y) noexcept;
+
+std::size_t candidateNumberPrefixLength(std::string_view displayText) noexcept;
 
 } // namespace modernime::ui

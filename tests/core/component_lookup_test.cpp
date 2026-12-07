@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -58,5 +59,17 @@ int main(int argc, char **argv) {
     require(!missing.available() && !missing.loadError().empty(),
             "missing data is reported");
     require(missing.lookup("mumu").empty(), "load errors are not candidates");
+    {
+        const auto crlfPath = std::filesystem::temp_directory_path() / "modernime-crlf-component-test.tsv";
+        {
+            std::ofstream out(crlfPath, std::ios::binary);
+            out << "# ModernIME component lookup v1\r\nmumu\t林\t木 木\r\n";
+        }
+        const modernime::core::ComponentLookup crlfLookup(crlfPath);
+        std::error_code ec;
+        std::filesystem::remove(crlfPath, ec);
+        require(crlfLookup.available(), "CRLF component lookup file loads cleanly");
+        expectCharacter(crlfLookup, "mumu", "林", "木 木");
+    }
     std::cout << "component lookup tests passed\n";
 }

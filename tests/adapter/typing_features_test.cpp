@@ -160,6 +160,17 @@ void testSmartPunctuation(fcitx::Instance &instance) {
     controller.setOptions(options);
     doc.text.clear(); doc.cursor = 0; doc.sync(); controller.setContext("", "");
     check(controller.handle({fcitx5::KeyKind::Punctuation, '_'}) && doc.text == "_", "custom mapping overrides standalone punctuation");
+    // Chinese context + digit + '.' / ':' keeps half-width decimal/time separator while preserving ',' full-width
+    doc.text = "我买了3"; doc.cursor = fcitx::utf8::length(doc.text); doc.sync();
+    controller.setContext(doc.text, "");
+    check(!controller.handle({fcitx5::KeyKind::Punctuation, '.'}), "Chinese+digit+dot keeps half-width dot");
+    doc.text = "下午3"; doc.cursor = fcitx::utf8::length(doc.text); doc.sync();
+    controller.setContext(doc.text, "");
+    check(!controller.handle({fcitx5::KeyKind::Punctuation, ':'}), "Chinese+digit+colon keeps half-width colon");
+    doc.text = "第3"; doc.cursor = fcitx::utf8::length(doc.text); doc.sync();
+    controller.setContext("第3", "章");
+    check(controller.handle({fcitx5::KeyKind::Punctuation, ','}) && doc.text == "第3，",
+          "Chinese+digit before Chinese context keeps full-width comma");
     options.punctuationEnabled = false; controller.setOptions(options);
     check(!controller.handle({fcitx5::KeyKind::Punctuation, '_'}), "punctuation master switch disables override");
 }
@@ -244,6 +255,12 @@ void testUndo(fcitx::Instance &instance) {
     for (const char c : std::string("nihao")) send(fcitx::Key(std::string(1, c)));
     send(fcitx::Key(FcitxKey_parenright));
     check(doc.text == "（你好）" && doc.cursor == 4, "closing pair commits pending Chinese without duplicating closer");
+    // Pending Chinese candidate after ASCII token still auto-pairs '('
+    controller.reset(); doc.text = "Python"; doc.cursor = 6; doc.sync();
+    for (const char c : std::string("nihao")) send(fcitx::Key(std::string(1, c)));
+    send(fcitx::Key(FcitxKey_parenleft));
+    check(doc.text == "Python你好（）" && doc.cursor == 9,
+          "pending Chinese candidate after ASCII token auto-pairs parenthesis");
 }
 
 void testTemporaryEnglish(fcitx::Instance &instance) {
@@ -275,12 +292,25 @@ void testTemporaryEnglish(fcitx::Instance &instance) {
     send(fcitx::Key(FcitxKey_Left)); send(fcitx::Key(FcitxKey_X)); send(fcitx::Key(FcitxKey_Delete));
     send(fcitx::Key(FcitxKey_Return));
     check(doc.text.ends_with("aX"), "temporary fragment supports cursor insertion and forward deletion");
-    send(trigger);
-    for (const char c : std::string("foo`bar")) {
-        if (!send(fcitx::Key(std::string(1, c)))) doc.commitString(std::string(1, c));
+    for (const std::string &frag : {std::string("utf-8"), std::string("a=1"), std::string("c++"), std::string("foo`bar")}) {
+        send(trigger);
+        for (const char c : frag) {
+            if (!send(fcitx::Key(std::string(1, c)))) doc.commitString(std::string(1, c));
+        }
+        send(fcitx::Key(FcitxKey_Return));
+        check(doc.text.ends_with(frag),
+              "temporary English preserves '-', '=', '+' and backtick instead of page-nav or filter");
     }
-    send(fcitx::Key(FcitxKey_Return));
-    check(doc.text.ends_with("foo`bar"), "temporary English preserves backtick order instead of opening candidate filtering");
+    // Short Shift tap during temporary English commits buffer instead of discarding via Escape
+    send(trigger);
+    for (const char c : std::string("ok")) send(fcitx::Key(std::string(1, c)));
+    send(fcitx::Key(FcitxKey_Shift_L));
+    {
+        fcitx::KeyEvent releaseEv(&doc, fcitx::Key(FcitxKey_Shift_L), true);
+        engine.keyEvent(entries.front(), releaseEv);
+    }
+    check(doc.text.ends_with("ok") && !engine.state(&doc)->controller().auxiliaryInputActive(),
+          "short Shift tap in temporary English commits fragment and toggles English");
 }
 
 void testTemporaryEnglishApplicationShortcuts(fcitx::Instance &instance) {

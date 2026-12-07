@@ -47,6 +47,8 @@ public:
 
 private:
     enum class LoadResult { Ready, Corrupt, Unavailable };
+    bool loadInternal(const std::filesystem::path &path, std::string *error,
+                      bool recoverCorrupt, bool lockAlreadyHeld);
     LoadResult readFile(const std::filesystem::path &path, std::string *error);
     std::vector<std::string> entries_;
 };

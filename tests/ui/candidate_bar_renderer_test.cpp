@@ -265,5 +265,21 @@ int main() {
     RecordingSurface malformedSurface;
     modernime::ui::CandidateBarRenderer::render(malformedSurface, malformedLayout, style);
 
+    modernime::ui::CandidateBarLayout dottedLayout;
+    dottedLayout.panel = {2.0, 2.0, 400.0, 54.0};
+    dottedLayout.candidates = {
+        {{10.0, 10.0, 80.0, 38.0}, "3.14", false},
+        {{100.0, 10.0, 90.0, 38.0}, "node.js", false},
+    };
+    RecordingSurface dottedSurface;
+    modernime::ui::CandidateBarRenderer::render(dottedSurface, dottedLayout, style);
+    assertTrue(std::find(dottedSurface.operations.begin(), dottedSurface.operations.end(), "text:3.14") !=
+                   dottedSurface.operations.end() &&
+               std::find(dottedSurface.operations.begin(), dottedSurface.operations.end(), "text:node.js") !=
+                   dottedSurface.operations.end() &&
+               std::find(dottedSurface.operations.begin(), dottedSurface.operations.end(), "text:3.") ==
+                   dottedSurface.operations.end(),
+               "dotted candidates without index prefix are not split into candidateNumberText");
+
     return EXIT_SUCCESS;
 }

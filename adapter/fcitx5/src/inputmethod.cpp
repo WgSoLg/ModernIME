@@ -21,6 +21,7 @@
 #include <fcitx-utils/utf8.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
@@ -109,7 +110,10 @@ void writeRuntimeState(const std::filesystem::path &statePath,
     }
     std::error_code ec;
     std::filesystem::create_directories(statePath.parent_path(), ec);
-    const auto tempPath = statePath.string() + ".tmp";
+    static std::atomic<std::uint64_t> s_runtimeStateSeq{0};
+    const auto tempPath = statePath.string() + ".tmp." +
+                          std::to_string(::getpid()) + "." +
+                          std::to_string(++s_runtimeStateSeq);
     std::ofstream out(tempPath, std::ios::trunc);
     if (!out) {
         return;
@@ -765,9 +769,9 @@ ModernIMEInputMethod::ModernIMEInputMethod(fcitx::AddonManager *manager,
                     observeCompatibility(ic);
                     if (auto *contextState = state(ic)) {
                         contextState->invalidateSurroundingContext();
-                        if (ic->capabilityFlags().test(fcitx::CapabilityFlag::Password) ||
-                            ic->capabilityFlags().test(fcitx::CapabilityFlag::Sensitive))
-                            contextState->controller().setSensitive(true);
+                        contextState->controller().setSensitive(
+                            ic->capabilityFlags().test(fcitx::CapabilityFlag::Password) ||
+                            ic->capabilityFlags().test(fcitx::CapabilityFlag::Sensitive));
                     }
                 }
                 if (ic != nullptr &&
@@ -1038,11 +1042,12 @@ std::optional<KeyEvent> translateKey(const fcitx::Key &key,
 }
 
 bool shouldCommitCompositionBeforePassThrough(std::string_view preedit,
-                                              const fcitx::Key &key) {
+                                              const fcitx::Key &key,
+                                              bool shuangpinMode) {
     if (preedit.empty() || hasNonShiftModifier(key)) {
         return false;
     }
-    if (preedit.front() == 'v') {
+    if (!shuangpinMode && preedit.front() == 'v') {
         const auto unicode = fcitx::Key::keySymToUnicode(key.sym());
         if ((unicode >= '0' && unicode <= '9') || unicode == '.') {
             return false;
@@ -1367,7 +1372,9 @@ void ModernIMEInputMethod::keyEvent(const fcitx::InputMethodEntry &,
                         contextState->applySettings(settings_, settingsGeneration_);
                     }
                     auto &ctrl = contextState->controller();
-                    if (ctrl.auxiliaryInputActive() || ctrl.clipboardMode() || ctrl.candidateFiltering()) {
+                    if (ctrl.auxiliaryInputMode() == AuxiliaryInputMode::TemporaryEnglish) {
+                        ctrl.handle({KeyKind::Enter, 0, 0});
+                    } else if (ctrl.auxiliaryInputActive() || ctrl.clipboardMode() || ctrl.candidateFiltering()) {
                         ctrl.handle({KeyKind::Escape, 0, 0});
                     } else if (!ctrl.page().preedit.empty()) {
                         ctrl.handle({KeyKind::Enter, 0, 0});
@@ -1454,7 +1461,9 @@ void ModernIMEInputMethod::keyEvent(const fcitx::InputMethodEntry &,
                    !hasNonShiftModifier(event.key()) &&
                    (!modernEvent ||
                     (modernEvent->kind != KeyKind::PreviousPage && modernEvent->kind != KeyKind::NextPage) ||
-                    contextState->controller().auxiliaryInputMode() == AuxiliaryInputMode::Calculator)) {
+                    contextState->controller().auxiliaryInputMode() == AuxiliaryInputMode::Calculator ||
+                    contextState->controller().auxiliaryInputMode() == AuxiliaryInputMode::TemporaryEnglish ||
+                    contextState->controller().clipboardSearching())) {
             const auto c = fcitx::Key::keySymToUnicode(event.key().sym());
             if (c > 0x20 && c <= 0x7e) modernEvent = KeyEvent{KeyKind::Character, static_cast<char>(c)};
         }
@@ -1529,7 +1538,8 @@ void ModernIMEInputMethod::keyEvent(const fcitx::InputMethodEntry &,
                     "", "", ContextAvailability::Invalidated);
             }
             if (shouldCommitCompositionBeforePassThrough(
-                    contextState->controller().page().preedit, event.key())) {
+                    contextState->controller().page().preedit, event.key(),
+                    !fullPinyinScheme)) {
                 contextState->controller().handle({KeyKind::Enter, 0, 0});
             }
             return;

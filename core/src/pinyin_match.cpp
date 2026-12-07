@@ -372,7 +372,8 @@ std::string PinyinMatchPolicy::abbreviationKey(std::string_view fullPinyin) {
 }
 
 bool PinyinMatchPolicy::validComposition(std::string_view userInput) {
-    if (userInput.empty()) {
+    constexpr std::size_t kMaxCompositionBytes = 96;
+    if (userInput.empty() || userInput.size() > kMaxCompositionBytes) {
         return false;
     }
     if (userInput.front() == 'v' && userInput.size() > 1) {

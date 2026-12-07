@@ -82,9 +82,7 @@ std::vector<std::string> ShuangpinInput::recallInputs() const {
             }
         };
         collectFrom(segment.exact, false);
-        if (next.empty()) {
-            collectFrom(segment.fuzzy, true);
-        }
+        collectFrom(segment.fuzzy, true);
         inputs = std::move(next);
         if (inputs.empty()) break;
     }

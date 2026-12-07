@@ -38,14 +38,25 @@ ComponentLookup::ComponentLookup(std::filesystem::path path) {
         loadError_ = "拆字数据不可读：" + path.string();
         return;
     }
+    const auto stripTrailingCr = [](std::string &value) {
+        if (!value.empty() && value.back() == '\r') {
+            value.pop_back();
+        }
+    };
     std::string line;
-    if (!std::getline(input, line) || line != kHeader) {
+    if (!std::getline(input, line)) {
+        loadError_ = "拆字数据格式不匹配：" + path.string();
+        return;
+    }
+    stripTrailingCr(line);
+    if (line != kHeader) {
         loadError_ = "拆字数据格式不匹配：" + path.string();
         return;
     }
     std::size_t lineNumber = 1;
     while (std::getline(input, line)) {
         ++lineNumber;
+        stripTrailingCr(line);
         if (line.empty() || line.front() == '#') {
             continue;
         }

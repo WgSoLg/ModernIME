@@ -101,6 +101,17 @@ int main() {
     assertTrue(!reloaded.load(path, &error) && !error.empty(),
                "malformed clipboard history is rejected");
 
+    error.clear();
+    assertTrue(modernime::core::ClipboardHistory::updateFile(
+                   path,
+                   [](modernime::core::ClipboardHistory &h) { return h.observe("recovered-entry"); },
+                   nullptr, &error, /*nonBlocking=*/false, /*timeoutMs=*/200),
+               "updateFile recovers corrupt clipboard history without self-lock: " + error);
+    modernime::core::ClipboardHistory afterRecover;
+    assertTrue(afterRecover.load(path, &error) && afterRecover.entries().size() == 1 &&
+                   afterRecover.entries().front() == "recovered-entry",
+               "recovered clipboard history stores new entry");
+
     history.clear();
     assertTrue(history.entries().empty(), "history can be cleared");
     return EXIT_SUCCESS;

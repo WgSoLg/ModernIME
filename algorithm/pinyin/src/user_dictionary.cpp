@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <cmath>
 #include <fstream>
 #include <fcntl.h>
@@ -270,35 +271,37 @@ UserDictionarySnapshot UserDictionary::loadSnapshot(
             snapshot.diagnostics.push_back({lineNumber, line, "词组包含非法的UTF-8字符"});
             continue;
         }
-        try {
-            std::size_t consumed = 0;
-            const auto weight = std::stof(weightText, &consumed);
-            if (!std::isfinite(weight) || weight < 0.0F || consumed != weightText.size()) {
-                snapshot.diagnostics.push_back({lineNumber, line, "无效的权重数值"});
-                continue;
-            }
-            const auto normalized = modernime::core::normalizePinyin(pinyin);
-            if (normalized.empty()) {
-                snapshot.diagnostics.push_back({lineNumber, line, "拼音规范化失败"});
-                continue;
-            }
-            const auto preserved = preserveSeparatorPinyin(pinyin);
-            std::string rawPinyin =
-                (preserved.find('\'') != std::string::npos && preserved != normalized)
-                    ? preserved
-                    : std::string{};
-            UserDictionaryEntry entry{normalized, std::move(phrase), weight, std::move(rawPinyin)};
-            const auto key = keyFor(entry.pinyin, entry.phrase);
-            const auto [position, inserted] = positions.emplace(
-                key, snapshot.entries.size());
-            if (inserted) {
-                snapshot.entries.push_back(std::move(entry));
-            } else {
-                snapshot.entries[position->second] = std::move(entry);
-            }
-        } catch (...) {
-            snapshot.diagnostics.push_back({lineNumber, line, "权重数值解析异常"});
+        float weight = 0.0F;
+        if (weightText.empty() ||
+            static_cast<unsigned char>(weightText.front()) <= ' ') {
+            snapshot.diagnostics.push_back({lineNumber, line, "无效的权重数值"});
             continue;
+        }
+        const auto [ptr, convEc] = std::from_chars(
+            weightText.data(), weightText.data() + weightText.size(), weight);
+        if (convEc != std::errc{} || ptr != weightText.data() + weightText.size() ||
+            !std::isfinite(weight) || weight < 0.0F) {
+            snapshot.diagnostics.push_back({lineNumber, line, "无效的权重数值"});
+            continue;
+        }
+        const auto normalized = modernime::core::normalizePinyin(pinyin);
+        if (normalized.empty()) {
+            snapshot.diagnostics.push_back({lineNumber, line, "拼音规范化失败"});
+            continue;
+        }
+        const auto preserved = preserveSeparatorPinyin(pinyin);
+        std::string rawPinyin =
+            (preserved.find('\'') != std::string::npos && preserved != normalized)
+                ? preserved
+                : std::string{};
+        UserDictionaryEntry entry{normalized, std::move(phrase), weight, std::move(rawPinyin)};
+        const auto key = keyFor(entry.pinyin, entry.phrase);
+        const auto [position, inserted] = positions.emplace(
+            key, snapshot.entries.size());
+        if (inserted) {
+            snapshot.entries.push_back(std::move(entry));
+        } else {
+            snapshot.entries[position->second] = std::move(entry);
         }
     }
     return snapshot;

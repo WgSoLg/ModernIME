@@ -679,10 +679,11 @@ float PersonalEngine::CalculateScore(const WordMeta &meta,
 
     // 3. 指数时间衰减项: beta * exp(-delta_t / tau)
     // 严格换算半衰期 T_{1/2} 与时间常数 tau: tau = T_{1/2} / ln(2)
-    if (meta.last_used_timestamp > 0 && now >= meta.last_used_timestamp &&
-        config_.half_life_seconds > 0) {
-        const double delta_t =
-            static_cast<double>(now - meta.last_used_timestamp);
+    // 时钟回拨（now < last_used_timestamp）时按 delta_t = 0 钳位，防止新鲜度加分归零。
+    if (meta.last_used_timestamp > 0 && config_.half_life_seconds > 0) {
+        const double delta_t = now >= meta.last_used_timestamp
+            ? static_cast<double>(now - meta.last_used_timestamp)
+            : 0.0;
         const double tau =
             static_cast<double>(config_.half_life_seconds) / kLn2;
         const double decay = std::exp(-delta_t / tau);

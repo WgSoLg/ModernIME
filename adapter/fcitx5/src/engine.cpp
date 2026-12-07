@@ -950,7 +950,7 @@ bool ModernIMEController::handle(const KeyEvent &event) {
             // and English completion must not rewrite its spelling.
             if (literal) return commitRawPreedit("_");
         }
-        if (!compositionInput_.empty() && compositionInput_.front() == 'v' &&
+        if (!options_.shuangpinMode && !compositionInput_.empty() && compositionInput_.front() == 'v' &&
             event.character == '.' && compositionInput_.find('.') == std::string::npos) {
             std::string nextInput = compositionInput_;
             nextInput.insert(compositionCursor_, 1, event.character);
@@ -1006,7 +1006,7 @@ bool ModernIMEController::handle(const KeyEvent &event) {
             event.digit == triggerDigit) {
             return openClipboard();
         }
-        if (!compositionInput_.empty() && compositionInput_.front() == 'v') {
+        if (!options_.shuangpinMode && !compositionInput_.empty() && compositionInput_.front() == 'v') {
             std::string nextInput = compositionInput_;
             nextInput.insert(compositionCursor_, 1, event.digit);
             if (core::PinyinMatchPolicy::validComposition(nextInput)) {
@@ -1380,6 +1380,13 @@ bool ModernIMEController::commitPunctuation(char ascii) {
     // pending candidate decides: committing Chinese goes with full-width,
     // committing a raw ASCII fragment goes half-width.
     bool afterAscii = asciiContext;
+    if (options_.smartPunctuation && page_.preedit.empty() &&
+        (ascii == '.' || ascii == ':') && !contextBefore_.empty() &&
+        contextBefore_.back() >= '0' && contextBefore_.back() <= '9' &&
+        (contextAfter_.empty() ||
+         static_cast<unsigned char>(contextAfter_.front()) < 0x80)) {
+        afterAscii = true;
+    }
     if (!page_.preedit.empty()) {
         std::string_view pending = page_.preedit;
         if (!page_.items.empty()) {
@@ -1455,6 +1462,7 @@ bool ModernIMEController::editPairedPunctuation(char ascii) {
     const auto commitPending = [&]() {
         if (page_.preedit.empty()) return true;
         if (page_.items.empty()) return commitRawPreedit();
+        if (page_.cursor >= page_.items.size()) return false;
         const auto &item = page_.items[page_.cursor];
         if (item.source == core::CandidateSource::None ||
             (item.consumedInputBytes && item.consumedInputBytes < compositionInput_.size())) return false;
@@ -1477,15 +1485,20 @@ bool ModernIMEController::editPairedPunctuation(char ascii) {
             return host_.stepOverFallback(pair.closer);
         }
     }
-    if (endsWithAsciiAlnum(contextBefore_, contextAfter_) ||
-        (options_.smartPunctuation && inAsciiToken(contextBefore_, contextAfter_))) return false;
-    if (!page_.preedit.empty()) {
-        if (page_.items.empty() || page_.items[page_.cursor].source == core::CandidateSource::None ||
-            isAsciiText(page_.items[page_.cursor].text)) return false;
-        // A punctuation key cannot silently consume only a prefix and leave
-        // the caret inside an unrelated document edit.
-        const auto &item = page_.items[page_.cursor];
-        if (item.consumedInputBytes && item.consumedInputBytes < compositionInput_.size()) return false;
+    const bool hasPendingChineseCandidate =
+        !page_.preedit.empty() && !page_.items.empty() &&
+        page_.cursor < page_.items.size() &&
+        page_.items[page_.cursor].source != core::CandidateSource::None &&
+        !isAsciiText(page_.items[page_.cursor].text) &&
+        !(page_.items[page_.cursor].consumedInputBytes &&
+          page_.items[page_.cursor].consumedInputBytes < compositionInput_.size());
+    if (!hasPendingChineseCandidate &&
+        (endsWithAsciiAlnum(contextBefore_, contextAfter_) ||
+         (options_.smartPunctuation && inAsciiToken(contextBefore_, contextAfter_)))) {
+        return false;
+    }
+    if (!page_.preedit.empty() && !hasPendingChineseCandidate) {
+        return false;
     }
     std::string opener, closer;
     switch (ascii) {

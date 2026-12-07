@@ -196,8 +196,7 @@ std::filesystem::path homePath(std::string_view home) {
 
 namespace {
 bool validCandidateFontFamily(std::string_view value) {
-    return !value.empty() && value.size() <= 128 && trim(value) == value &&
-           std::none_of(value.begin(), value.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; });
+    return validPunctuationText(value, 128);
 }
 }
 
@@ -214,6 +213,10 @@ SettingsValidationResult validateSettings(const ModernIMESettings &settings) {
     for (const auto &pin : settings.candidatePins)
         if (!validPin(pin) || !pinKeys.insert(pinKey(pin)).second)
             result.issues.push_back({"candidate.pin", "置顶规则需包含有效方案、输入、文本和完整拼音，同一输入只允许一条"});
+    if (std::none_of(kPinyinSchemes.begin(), kPinyinSchemes.end(),
+                     [&](const auto &option) { return option.scheme == settings.pinyinScheme; })) {
+        result.issues.push_back({"pinyin.scheme", "请选择支持的拼音方案"});
+    }
     if (underscoreName(settings.underscoreStyle) == "invalid")
         result.issues.push_back({"punctuation.underscore", "请选择 smart、ascii 或 chinese"});
     for (const auto &[key, text] : settings.punctuationOverrides)
@@ -397,8 +400,15 @@ SettingsLoadResult SettingsStore::load(const std::filesystem::path &path) {
             return result;
         }
 
+        constexpr std::size_t kMaxSettingsFileBytes = 4 * 1024 * 1024;
         std::string buffer;
         if (st.st_size > 0) {
+            if (static_cast<std::uint64_t>(st.st_size) > kMaxSettingsFileBytes) {
+                std::fclose(fp);
+                result.status = SettingsLoadStatus::IoError;
+                result.diagnostics.push_back("settings file exceeds size limit");
+                return result;
+            }
             buffer.resize(static_cast<std::size_t>(st.st_size));
             const std::size_t bytesRead = std::fread(buffer.data(), 1, buffer.size(), fp);
             if (bytesRead != buffer.size()) {
@@ -413,6 +423,12 @@ SettingsLoadResult SettingsStore::load(const std::filesystem::path &path) {
         } else {
             char chunk[4096];
             while (const std::size_t n = std::fread(chunk, 1, sizeof(chunk), fp)) {
+                if (buffer.size() + n > kMaxSettingsFileBytes) {
+                    std::fclose(fp);
+                    result.status = SettingsLoadStatus::IoError;
+                    result.diagnostics.push_back("settings file exceeds size limit");
+                    return result;
+                }
                 buffer.append(chunk, n);
             }
             if (std::ferror(fp)) {
@@ -833,10 +849,12 @@ SettingsSaveResult SettingsStore::saveWithResult(
             const auto key = canonicalKey(trim(std::string_view(content).substr(0, separator)));
             auto it = knownSettings.find(key);
             if (it != knownSettings.end()) {
+                if (!writtenKeys.insert(key).second) {
+                    continue;
+                }
                 std::string line = key + "=" + it->second;
                 output << line << '\n';
                 writtenLines.push_back(std::move(line));
-                writtenKeys.insert(key);
             } else if (!key.starts_with("punctuation.map.") && !key.starts_with("input.app.") && !key.starts_with("candidate.pin.") && !key.starts_with("symbols.favorite.")) {
                 output << rawLine << '\n';
                 writtenLines.push_back(rawLine);

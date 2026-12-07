@@ -84,21 +84,26 @@ std::string ellipsize(std::string_view value, double maxWidth,
     return prefix + std::string(marker);
 }
 
+std::string utf8PreviewPrefix(std::string_view value, std::size_t maxBytes) {
+    std::size_t end = 0;
+    while (end < value.size()) {
+        const auto next = nextUtf8Boundary(value, end);
+        if (next > maxBytes) break;
+        end = next;
+    }
+    std::string preview(value.substr(0, end));
+    if (end < value.size()) preview += "…";
+    return preview;
+}
+
 std::string clipboardPreview(std::string_view value, double maxWidth,
                              const std::function<double(std::string_view)> &textWidth) {
     // Font shaping a complete 1MiB record stalls the input thread and can
     // exceed Pango's layout range. Bound only this display projection; the
     // candidate and its selection identity still retain the complete text.
     constexpr std::size_t kMaximumPreviewBytes = 1024;
-    std::size_t end = 0;
-    while (end < value.size()) {
-        const auto next = nextUtf8Boundary(value, end);
-        if (next > kMaximumPreviewBytes) break;
-        end = next;
-    }
-    std::string preview(value.substr(0, end));
-    if (end < value.size()) preview += "…";
-    return ellipsize(preview, maxWidth, textWidth);
+    return ellipsize(utf8PreviewPrefix(value, kMaximumPreviewBytes),
+                     maxWidth, textWidth);
 }
 
 CandidateBarLayout measureClipboard(
@@ -189,6 +194,7 @@ CandidateBarMetrics CandidateBarMetrics::fromSettings(const core::ModernIMESetti
 
 CandidateBarMetrics CandidateBarMetrics::reference(double fontSize,
                                                    std::size_t maxCandidates) {
+    maxCandidates = std::max<std::size_t>(1, maxCandidates);
     CandidateBarMetrics metrics;
     metrics.candidateFontSize = fontSize;
     metrics.preeditFontSize = std::max(12.0, fontSize - 2.0);
@@ -314,8 +320,10 @@ CandidateBarLayout CandidateBarLayout::measure(
     for (std::size_t index = 0; index < count; ++index) {
         const auto selected = index == page.cursor;
         const auto number = index + 1;
-        auto displayText =
-            std::to_string(number) + "." + page.items[index].text;
+        const std::string numberPrefix = std::to_string(number) + ".";
+        constexpr std::size_t kMaximumCandidatePreviewBytes = 1024;
+        auto displayText = numberPrefix + singleLine(utf8PreviewPrefix(
+            page.items[index].text, kMaximumCandidatePreviewBytes));
         std::string candidateAnnotation;
         if (!page.items[index].annotation.empty()) {
             candidateAnnotation = " (" + page.items[index].annotation + ")";
@@ -380,10 +388,14 @@ CandidateBarLayout CandidateBarLayout::measure(
                        (metrics.panelHeight - metrics.candidateHeight) / 2.0;
         layout.candidates.push_back(
             {{x, y, slotWidth, metrics.candidateHeight}, displayText, candidateAnnotation, selected});
-        if (!hintText.empty()) {
+        {
             auto &geometry = layout.candidates.back();
-            geometry.hint = std::move(hintText);
-            geometry.hintAfterChar = page.items[index].readingHintAfterCharIndex;
+            geometry.indexPrefixLength =
+                std::min(numberPrefix.size(), geometry.displayText.size());
+            if (!hintText.empty()) {
+                geometry.hint = std::move(hintText);
+                geometry.hintAfterChar = page.items[index].readingHintAfterCharIndex;
+            }
         }
         if (selected) {
             layout.selectedPill = {x, y, selectedWidth, metrics.selectedHeight};
@@ -475,6 +487,23 @@ int hitTestCandidate(const CandidateBarLayout &layout,
     }
 
     return -1;
+}
+
+std::size_t candidateNumberPrefixLength(std::string_view displayText) noexcept {
+    const auto dot = displayText.find('.');
+    if (dot == std::string_view::npos || dot == 0 || dot > 2) {
+        return 0;
+    }
+    for (std::size_t i = 0; i < dot; ++i) {
+        if (displayText[i] < '0' || displayText[i] > '9') {
+            return 0;
+        }
+    }
+    if (dot + 1 < displayText.size() &&
+        displayText[dot + 1] >= '0' && displayText[dot + 1] <= '9') {
+        return 0;
+    }
+    return dot + 1;
 }
 
 } // namespace modernime::ui

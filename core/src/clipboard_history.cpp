@@ -270,6 +270,12 @@ ClipboardHistory::LoadResult ClipboardHistory::readFile(
 
 bool ClipboardHistory::load(const std::filesystem::path &path,
                             std::string *error, bool recoverCorrupt) {
+    return loadInternal(path, error, recoverCorrupt, /*lockAlreadyHeld=*/false);
+}
+
+bool ClipboardHistory::loadInternal(const std::filesystem::path &path,
+                                    std::string *error, bool recoverCorrupt,
+                                    bool lockAlreadyHeld) {
     if (!path.empty()) {
         std::error_code cleanupEc;
         const auto parent = path.parent_path().empty()
@@ -309,9 +315,9 @@ bool ClipboardHistory::load(const std::filesystem::path &path,
     if (result == LoadResult::Ready) return true;
     if (result != LoadResult::Corrupt || !recoverCorrupt) return false;
 
-    return withHistoryLock(path, error, false, 200, [&] {
+    auto recover = [&] {
         // An editor may have replaced the failed read while we waited.
-        const auto current = readFile(path, error);
+        const auto current = lockAlreadyHeld ? result : readFile(path, error);
         if (current == LoadResult::Ready) return true;
         if (current != LoadResult::Corrupt) return false;
         const auto stamp = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -328,7 +334,8 @@ bool ClipboardHistory::load(const std::filesystem::path &path,
         entries_.clear();
         if (error != nullptr) error->clear();
         return true;
-    });
+    };
+    return lockAlreadyHeld ? recover() : withHistoryLock(path, error, false, 200, recover);
 }
 
 bool ClipboardHistory::save(const std::filesystem::path &path,
@@ -456,7 +463,8 @@ bool ClipboardHistory::updateFile(
         // 3. Inside the lock: read latest state, apply mutation, and write back
         ClipboardHistory current;
         std::string loadError;
-        if (!current.load(path, &loadError, /*recoverCorrupt=*/true)) {
+        if (!current.loadInternal(path, &loadError, /*recoverCorrupt=*/true,
+                                  /*lockAlreadyHeld=*/true)) {
             setError(error, "unable to load latest clipboard history: " + loadError);
             return false;
         }

@@ -672,6 +672,36 @@ void testTypingSettings() {
     const auto invalid = modernime::core::SettingsStore::load(path);
     assertTrue(invalid.settings.punctuationOverrides.at('_') == "_" && invalid.settings.appInputModes.empty() &&
                    invalid.diagnostics.size() == 3, "bad rules do not discard valid punctuation map");
+    {
+        const auto dedupPath = directory / "dedup_alias.conf";
+        {
+            std::ofstream out(dedupPath);
+            out << "candidate.page_size=5\ncandidate.page_size=7\n"
+                << "input.english_definition=true\ncandidate.english_definition=false\n";
+        }
+        const auto loadedDup = modernime::core::SettingsStore::load(dedupPath);
+        assertTrue(modernime::core::SettingsStore::save(
+                       dedupPath, loadedDup.settings, nullptr, {}, &loadedDup.rawLines),
+                   "dedup save succeeds");
+        std::ifstream in(dedupPath);
+        std::string line;
+        int pageSizeLines = 0;
+        int engDefLines = 0;
+        while (std::getline(in, line)) {
+            if (line.starts_with("candidate.page_size=")) ++pageSizeLines;
+            if (line.starts_with("candidate.english_definition=") || line.starts_with("input.english_definition=")) ++engDefLines;
+        }
+        assertTrue(pageSizeLines == 1 && engDefLines == 1,
+                   "saving deduplicates repeated and alias setting lines");
+    }
+    {
+        auto badEnum = modernime::core::defaultSettings();
+        badEnum.pinyinScheme = static_cast<modernime::core::PinyinScheme>(99);
+        assertTrue(!modernime::core::validateSettings(badEnum).valid, "invalid pinyinScheme rejected");
+        auto badFont = modernime::core::defaultSettings();
+        badFont.candidateFontFamily = "\xff\xfe";
+        assertTrue(!modernime::core::validateSettings(badFont).valid, "invalid UTF-8 candidateFontFamily rejected");
+    }
     std::filesystem::remove_all(directory);
 }
 

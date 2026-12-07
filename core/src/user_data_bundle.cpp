@@ -284,11 +284,14 @@ std::size_t validateData(Component component,std::string_view bytes) {
                 else fail("个人词典拼音格式无效");
             }
             if(separator) fail("个人词典拼音格式无效");
-            try {
-                const auto text=line.substr(second+1); std::size_t consumed=0;
-                const auto weight=std::stof(text,&consumed);
-                if(consumed!=text.size() || !std::isfinite(weight) || weight<0) fail("个人词典权重无效");
-            } catch(const std::exception &) { fail("个人词典权重无效"); }
+            const auto text = line.substr(second + 1);
+            float weight = 0.0f;
+            const auto [ptr, ec] = std::from_chars(
+                text.data(), text.data() + text.size(), weight);
+            if (ec != std::errc{} || ptr != text.data() + text.size() ||
+                !std::isfinite(weight) || weight < 0.0f) {
+                fail("个人词典权重无效");
+            }
         } else {
             auto split=line.find_first_of(" \t"); auto start=split==std::string::npos ? split : line.find_first_not_of(" \t",split);
             if(split==std::string::npos || split==0 || split>30 || start==std::string::npos ||
@@ -503,8 +506,11 @@ bool UserDataBundle::restore(const std::filesystem::path &directory,UserDataSele
                 if(rollbackOk) ::fsync(stage.directory.value);
             }
             if(stage.temporaryCreated) ::unlinkat(stage.directory.value,stage.temporary.c_str(),0);
-            if(rollbackOk && stage.rollbackCreated) ::unlinkat(stage.directory.value,stage.rollback.c_str(),0);
-            else message+="；文件回滚失败，保留恢复副本："+(stage.path.parent_path()/stage.rollback).string();
+            if(!rollbackOk) {
+                message+="；文件回滚失败，保留恢复副本："+(stage.path.parent_path()/stage.rollback).string();
+            } else if(stage.rollbackCreated) {
+                ::unlinkat(stage.directory.value,stage.rollback.c_str(),0);
+            }
         }
         if(error) *error=message;
         return false;

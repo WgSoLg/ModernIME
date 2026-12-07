@@ -1,10 +1,13 @@
 #include "modernime/pinyin/pinyin_candidate_provider.h"
 #include "modernime/pinyin/candidate_diagnostics.h"
 #include "modernime/pinyin/candidate_mixer.h"
+#include "modernime/pinyin/shuangpin_input.h"
 
 #include "modernime/core/learning_store.h"
 #include "modernime/core/pinyin_match.h"
 #include "native_pinyin_test_baseline.h"
+
+#include <libime/pinyin/shuangpinprofile.h>
 
 #include <algorithm>
 #include <array>
@@ -1701,6 +1704,48 @@ void testShuangpinSchemes() {
         provider.reset();
         assertTrue(provider.append("nihao") && hasText(provider.page(), "妮好"), "full pinyin shares learned identity");
         std::cout << "[PASS] shuangpin " << code << '\n';
+    }
+    // Regression: Shuangpin + fuzzy_l_n recalls fuzzy readings in recallInputs()
+    {
+        libime::ShuangpinProfile xiaohe(libime::ShuangpinBuiltinProfile::Xiaohe);
+        modernime::pinyin::ShuangpinInput fuzzySp("lihc", xiaohe, libime::PinyinFuzzyFlag::L_N);
+        const auto recalled = fuzzySp.recallInputs();
+        assertTrue(std::find(recalled.begin(), recalled.end(), "ni'hao") != recalled.end(),
+                   "ShuangpinInput::recallInputs merges fuzzy ni'hao alongside exact li'hao");
+
+        const auto learnPath = testPath("shuangpin-fuzzy-learning.sqlite3");
+        {
+            modernime::core::LearningStore store(learnPath);
+            assertTrue(store.open(), "learning store opens for shuangpin fuzzy test");
+            for (int i = 0; i < 5; ++i) {
+                assertTrue(store.recordSelection("妮浩测试", "ni'hao", "", "", 1700001000000LL + i),
+                           "record shuangpin fuzzy learned word");
+            }
+        }
+        modernime::pinyin::PinyinProviderOptions fuzzyOpts;
+        fuzzyOpts.pinyinScheme = PinyinScheme::Xiaohe;
+        fuzzyOpts.fuzzyPinyin.lN = true;
+        fuzzyOpts.learningEnabled = true;
+        modernime::pinyin::PinyinDataPaths paths;
+        paths.learningStore = learnPath.string();
+        modernime::pinyin::PinyinCandidateProvider provider(paths, fuzzyOpts);
+        assertTrue(provider.append("lihc") && hasText(provider.page(), "妮浩测试"),
+                   "shuangpin fuzzy_l_n recalls learned word via ni'hao");
+        std::error_code ec;
+        std::filesystem::remove(learnPath, ec);
+    }
+    // Regression: Overlong pinyin input (>96B) is rejected by composition limit without CPU hang
+    {
+        modernime::pinyin::PinyinProviderOptions opts;
+        opts.fuzzyPinyin = {true, true, true, true, true, true};
+        opts.typoCorrectionEnabled = true;
+        opts.dynamicPreeditSeparator = true;
+        opts.learningEnabled = false;
+        modernime::pinyin::PinyinCandidateProvider provider(modernime::pinyin::PinyinDataPaths{}, opts);
+        std::string longInput;
+        while (longInput.size() < 256) longInput += "jintiantianqihenhao";
+        longInput.resize(256);
+        assertTrue(!provider.replaceInput(longInput), "256-byte pinyin composition is bounded and rejected");
     }
 }
 

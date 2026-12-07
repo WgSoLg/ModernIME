@@ -292,6 +292,30 @@ struct ModernIMEUserInterface::Impl final {
             ++retryCount;
         }
         if (shouldRetry) {
+            const auto applyAppearanceUpdate = [&](const core::ModernIMESettings &next) {
+                appearance = next;
+                ++layoutGeneration;
+                metrics = CandidateBarMetrics::fromSettings(appearance);
+                style = RenderStyle::fromSettings(appearance);
+                configuredPanelWidth = metrics.panelWidth;
+                metrics.layoutGeneration = layoutGeneration;
+                for (auto &[key, font] : sharedFontCache) pango_font_description_free(font);
+                sharedFontCache.clear();
+                sharedWidthCache.clear();
+                lastWindowWidth = -1;
+                lastWindowHeight = -1;
+                invalidateFrame();
+            };
+            const auto resetMissingSettings = [&]() {
+                const bool hadSettings = lastSettingsStamp.exists || !lastContentHash.empty();
+                lastSettingsStamp = currentStamp;
+                loadFailed = false;
+                retryCount = 0;
+                if (hadSettings) {
+                    lastContentHash.clear();
+                    applyAppearanceUpdate(core::defaultSettings());
+                }
+            };
             if (currentStamp.exists) {
                 const auto loadResult = core::SettingsStore::load(path);
                 if (loadResult.isSuccess()) {
@@ -308,32 +332,17 @@ struct ModernIMEUserInterface::Impl final {
                             loaded.candidateShape != appearance.candidateShape ||
                             loaded.candidateStyle != appearance.candidateStyle ||
                             loaded.candidateSpacing != appearance.candidateSpacing) {
-                            appearance = loaded;
-                            ++layoutGeneration;
-                            metrics = CandidateBarMetrics::fromSettings(appearance);
-                            style = RenderStyle::fromSettings(appearance);
-                            configuredPanelWidth = metrics.panelWidth;
-                            metrics.layoutGeneration = layoutGeneration;
-                            for (auto &[key, font] : sharedFontCache) pango_font_description_free(font);
-                            sharedFontCache.clear();
-                            sharedWidthCache.clear();
-                            lastWindowWidth = -1;
-                            lastWindowHeight = -1;
-                            invalidateFrame();
+                            applyAppearanceUpdate(loaded);
                         }
                     }
                 } else if (loadResult.isIoError()) {
                     loadFailed = true;
                     lastSettingsStamp = currentStamp;
                 } else if (loadResult.isMissing()) {
-                    lastSettingsStamp = currentStamp;
-                    loadFailed = false;
-                    retryCount = 0;
+                    resetMissingSettings();
                 }
             } else {
-                lastSettingsStamp = currentStamp;
-                loadFailed = false;
-                retryCount = 0;
+                resetMissingSettings();
             }
         }
     }
@@ -526,13 +535,13 @@ struct ModernIMEUserInterface::Impl final {
             return found->second;
         }
         double width = 0.0;
-        const auto separator = value.find('.');
-        if (separator == std::string_view::npos) {
+        const std::size_t prefixLen = candidateNumberPrefixLength(value);
+        if (prefixLen == 0) {
             width = textWidth(value, style.candidateText);
         } else {
-            width = textWidth(value.substr(0, separator + 1),
+            width = textWidth(value.substr(0, prefixLen),
                               style.candidateNumberText) +
-                    textWidth(value.substr(separator + 1),
+                    textWidth(value.substr(prefixLen),
                               style.candidateText);
         }
         if (sharedWidthCache.size() >= 4096) {

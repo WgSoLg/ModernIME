@@ -478,6 +478,22 @@ int main() {
                        p2Layout.candidates[0].bounds.y + 10.0) == 0,
                    "hit testing page 2 hits candidate");
     }
+    // Regression: pageSize=0 clamps cleanly without unsigned underflow, and multiline candidates normalize to single line.
+    {
+        auto zeroSettings = modernime::core::defaultSettings();
+        zeroSettings.candidatePageSize = 0;
+        const auto clamped = modernime::ui::CandidateBarMetrics::fromSettings(zeroSettings);
+        assertTrue(clamped.maxCandidates == 1 && clamped.panelWidth > 0.0 && clamped.canvasWidth > 0.0,
+                   "pageSize=0 clamps safely without unsigned underflow");
+        modernime::core::CandidatePage multilinePage;
+        multilinePage.items = {{"line1\n\tline2", "test", 0}};
+        const auto mlLayout = modernime::ui::CandidateBarLayout::measure(
+            multilinePage, modernime::ui::CandidateBarMetrics::reference());
+        assertTrue(mlLayout.candidates.size() == 1 &&
+                       mlLayout.candidates[0].displayText.find('\n') == std::string::npos &&
+                       mlLayout.candidates[0].displayText.find('\t') == std::string::npos,
+                   "normal candidate displayText strips newlines and tabs");
+    }
 
     return EXIT_SUCCESS;
 }
