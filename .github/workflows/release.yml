@@ -1202,13 +1202,6 @@ jobs:
               print("| --- | --- | --- |")
               for sys_name, x64_col, arm_col in active_rows:
                   print(f"| {sys_name} | {x64_col} | {arm_col} |")
-              checks = []
-              if (assets_dir / "SHA256SUMS.txt").is_file():
-                  checks.append(f"[SHA256SUMS.txt]({base}/SHA256SUMS.txt)")
-              if (assets_dir / "SHA256SUMS.txt.sig").is_file():
-                  checks.append(f"[SHA256SUMS.txt.sig]({base}/SHA256SUMS.txt.sig)")
-              if checks:
-                  print("\n校验文件：" + " · ".join(checks))
           PYEOF
           printf '\n## 构建源码\n\n所有发行包均来自标签 `%s` 对应的提交 `%s`。\n' "$RELEASE_TAG" "$SOURCE_SHA" >> release-notes.md
 
