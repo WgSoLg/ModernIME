@@ -1357,7 +1357,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--bundle-dir",
         type=Path,
-        default=Path("/home/wsl/.codex/visualizations/2026/10/11/01a128b2-3675-7722-9652-7042b1669b2f/modernime-lexicon-2026-10-12"),
+        required=True,
         help="Path to the offline lexicon research bundle",
     )
     parser.add_argument(

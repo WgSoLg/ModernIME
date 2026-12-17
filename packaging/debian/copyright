@@ -9,11 +9,17 @@ License: LGPL-2.1+
 
 Files: data/pinyin/modernime-knowledge.tsv
        data/pinyin/modernime-knowledge.raw
-Copyright: 2019 Thunder Bouble (China-idiom)
-           2018 THUNLP (THUOCL)
-           2016 mozillazg (python-pinyin)
+Copyright: AMZ / amzxyz and contributors (RIME-LMDG, CC-BY-4.0)
+           iDvel and contributors (rime-ice, GPL-3.0-only)
+           CC-CEDICT / MDBG contributors (CC-BY-SA-4.0)
+           2012-2020 Sun Junyi (jieba, MIT)
+           2019 Thunder Bouble (China-idiom, MIT)
+           2018 THUNLP (THUOCL, MIT)
+           2016 mozillazg (python-pinyin, MIT)
            2026 ModernIME Contributors
-License: LGPL-2.1+ and MIT
+License: LGPL-2.1+ and MIT and CC-BY-4.0 and GPL-3 and CC-BY-SA-4.0
+ See /usr/share/doc/modernime/THIRD_PARTY_NOTICES.md and
+ data/pinyin/licenses/ for full upstream attributions and license texts.
 
 Files: data/pinyin/modernime-english-dict.bin
 Copyright: 2016-2024 Lin Wei (Skywind, ECDICT)
@@ -45,6 +51,13 @@ License: LGPL-2.1+
 Files: data/components/upstream/pinyin.txt
 Copyright: 2016 mozillazg
 License: MIT
+
+Files: data/extensions/kimpanel@kde.org/*
+Copyright: KDE Kimpanel / gnome-shell-extension-kimpanel contributors
+           2026 ModernIME Contributors
+License: GPL-2+
+ On Debian systems, the complete text of the GNU General Public
+ License version 2 can be found in "/usr/share/common-licenses/GPL-2".
 
 License: LGPL-2.1+
  This package is free software; you can redistribute it and/or

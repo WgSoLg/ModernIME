@@ -2,6 +2,8 @@
 # ModernIME T18: Isolated DBus Navigation & Target Activation Test
 set -euo pipefail
 
+REPO_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+
 # 1. Four-grid matrix Step 1: Validate required binary presence and executability
 # Missing or unexecutable binary MUST exit 1 regardless of display environment
 SETTINGS_BIN="${1:-${SETTINGS_BIN:-}}"
@@ -344,8 +346,8 @@ chmod +x "$FAKE_SETTINGS_FIXTURE"
 verify_contrast_rejected "$FAKE_SETTINGS_FIXTURE" "first_invalid_exit_code" "fake-settings (no GTK, invalid exit 0)"
 
 # Also verify reviewer's original fake-settings if present
-if [ -x "/home/wsl/ModernIME/build/t18-review-evidence/fake-settings" ]; then
-    verify_contrast_rejected "/home/wsl/ModernIME/build/t18-review-evidence/fake-settings" "first_invalid_exit_code" "reviewer original fake-settings"
+if [ -x "$REPO_ROOT/build/t18-review-evidence/fake-settings" ]; then
+    verify_contrast_rejected "$REPO_ROOT/build/t18-review-evidence/fake-settings" "first_invalid_exit_code" "reviewer original fake-settings"
 fi
 
 # 6.1: Contrast Variant: Invalid page exits 0 (非法页 exit 0)
@@ -566,7 +568,7 @@ chmod +x "$CONTRAST_SIDE_EFFECT"
 verify_contrast_rejected "$CONTRAST_SIDE_EFFECT" "invalid_page_side_effect" "S1 mutant (invalid request mutates UI to candidates)"
 
 # Also test reviewer's compiled modernime-settings-mutant if present
-REVIEWER_MUTANT="/home/wsl/ModernIME/build/t18-second-review-evidence/modernime-settings-mutant"
+REVIEWER_MUTANT="$REPO_ROOT/build/t18-second-review-evidence/modernime-settings-mutant"
 if [ -x "$REVIEWER_MUTANT" ]; then
     verify_contrast_rejected "$REVIEWER_MUTANT" "invalid_page_side_effect" "reviewer compiled modernime-settings-mutant binary"
 fi

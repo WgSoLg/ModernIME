@@ -25,6 +25,7 @@ Testing/
 *.exe
 *.deb
 *.rpm
+*.pkg.tar.zst
 
 # Runtime data and logs
 *.sqlite
@@ -40,6 +41,9 @@ Testing/
 *.log
 *.pid
 *.tmp
+*.bak
+*.orig
+*.rej
 
 # IDE, editor, and local tool state
 .idea/
@@ -47,6 +51,7 @@ Testing/
 .cache/
 .clangd/
 .agents/
+.antigravity/
 .codex/
 .mimosa/
 .v2c/
@@ -62,6 +67,7 @@ __pycache__/
 
 # Local scratch and user data
 modern_ime_personalization/
+media/
 
 # Local completed-task records
 .coordination/

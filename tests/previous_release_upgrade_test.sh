@@ -3,7 +3,7 @@
 set -euo pipefail
 
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-prev_release_dir="/home/wsl/ModernIME/build/previous-release-v0.1.13"
+prev_release_dir="${MODERNIME_PREV_RELEASE_DIR:-$project_root/build/previous-release-v0.1.13}"
 dist_dir="$project_root/dist"
 
 printf '=== ModernIME 真实旧版本(v0.1.13)至新候选(0.1.14)隔离升级演练 ===\n'

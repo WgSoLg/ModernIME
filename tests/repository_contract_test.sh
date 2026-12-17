@@ -41,7 +41,10 @@ for script_file in "$deb_preinst" "$deb_postinst" "$deb_postrm" "$rpm_preinst" "
 done
 
 test -f "$project_root/LICENSE" && test -s "$project_root/LICENSE"
-grep -F 'LGPL-2.1-or-later AND MIT' "$project_root/LICENSE" >/dev/null
+grep -F 'GNU LESSER GENERAL PUBLIC LICENSE' "$project_root/LICENSE" >/dev/null
+grep -F 'Version 2.1, February 1999' "$project_root/LICENSE" >/dev/null
+test -f "$project_root/THIRD_PARTY_LICENSES.md" && test -s "$project_root/THIRD_PARTY_LICENSES.md"
+grep -F 'LGPL-2.1-or-later AND MIT AND CC-BY-3.0' "$project_root/THIRD_PARTY_LICENSES.md" >/dev/null
 test -f "$deb_copyright" && test -s "$deb_copyright"
 grep -F 'License: LGPL-2.1+' "$deb_copyright" >/dev/null
 grep -F 'License: MIT' "$deb_copyright" >/dev/null
