@@ -6,7 +6,7 @@ Summary:        Modern Fcitx5 Pinyin Input Method for Linux Desktops
 # bundled derived pinyin knowledge and English definition dictionaries are MIT.
 # The derived component lookup table retains its upstream CC-BY-3.0 license.
 License:        LGPL-2.1-or-later AND MIT AND CC-BY-3.0
-URL:            https://github.com/sunshine134679/ModernIME
+URL:            https://github.com/WgSoLg/ModernIME
 Source0:        %{name}-%{version}.tar.gz
 
 BuildRequires:  gcc-c++ >= 10

@@ -9,7 +9,7 @@ set -euo pipefail
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
 output_dir=""
-repo_url="https://sunshine134679.github.io/ModernIME/apt"
+repo_url="https://wgsolg.github.io/ModernIME/apt"
 target_arch="amd64"
 target_arches_explicit=false
 declare -a allowed_arches=()

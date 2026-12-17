@@ -132,13 +132,14 @@ std::string resolveSourceUrl(std::string_view source) {
         std::string rawUrl = (end == std::string_view::npos)
                                  ? std::string(source.substr(pos))
                                  : std::string(source.substr(pos, end - pos));
-        if (rawUrl.find("sunshine134679.github.io/ModernIME") != std::string::npos ||
+        if (rawUrl.find("wgsolg.github.io/ModernIME") != std::string::npos ||
+            rawUrl.find("sunshine134679.github.io/ModernIME") != std::string::npos ||
             rawUrl.find("sunshine134679.github.io/fcitx5-linux-pinyin-input-method") != std::string::npos) {
-            return "https://sunshine134679.github.io/ModernIME/";
+            return "https://wgsolg.github.io/ModernIME/";
         }
         return rawUrl;
     }
-    return "https://sunshine134679.github.io/ModernIME/";
+    return "https://wgsolg.github.io/ModernIME/";
 }
 
 std::string updateFailureSummary(std::string message) {

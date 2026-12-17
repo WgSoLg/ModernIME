@@ -5,7 +5,7 @@ project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 readme="$project_root/README.md"
 
 test -f "$readme"
-grep -F 'git@github.com:sunshine134679/ModernIME.git' \
+grep -F 'git@github.com:WgSoLg/ModernIME.git' \
     "$readme" >/dev/null
 grep -F './install.sh' "$readme" >/dev/null
 grep -F 'modernime-settings' "$readme" >/dev/null

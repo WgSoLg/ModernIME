@@ -18,7 +18,7 @@ HELPER = Path(__file__).resolve().parents[2] / "scripts/modernime-update"
 VERSION = "0.2.1"
 ASSET = "modernime-0.2.1-linux-x86_64.tar.gz"
 ROOT = "modernime-0.2.1-linux-x86_64"
-BASE = "https://github.com/sunshine134679/ModernIME/releases/download/v0.2.1/"
+BASE = "https://github.com/WgSoLg/ModernIME/releases/download/v0.2.1/"
 
 
 class Response(io.BytesIO):

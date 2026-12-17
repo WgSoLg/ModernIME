@@ -15,7 +15,7 @@ require_persistent_gpg=false
 ephemeral_gpg=false
 gpg_private_key_file=""
 gpg_passphrase="${MODERNIME_GPG_PASSPHRASE:-}"
-repo_base_url="https://sunshine134679.github.io/ModernIME"
+repo_base_url="https://wgsolg.github.io/ModernIME"
 
 usage() {
     cat <<'EOF'

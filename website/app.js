@@ -11,8 +11,8 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
 }
 
 
-const repository = 'https://github.com/sunshine134679/ModernIME';
-const packageRoot = 'https://sunshine134679.github.io/ModernIME';
+const repository = 'https://github.com/WgSoLg/ModernIME';
+const packageRoot = 'https://wgsolg.github.io/ModernIME';
 
 function landText(element, value) {
   element.textContent = value;

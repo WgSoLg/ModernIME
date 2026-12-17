@@ -1,10 +1,10 @@
-# Maintainer: ModernIME Maintainers <sunshine134679@users.noreply.github.com>
+# Maintainer: ModernIME Maintainers <WgSoLg@users.noreply.github.com>
 pkgname=modernime
 pkgver=0.2.19
 pkgrel=1
 pkgdesc="Modern Fcitx5 Pinyin Input Method for Linux Desktops"
 arch=('x86_64' 'aarch64')
-url="https://github.com/sunshine134679/ModernIME"
+url="https://github.com/WgSoLg/ModernIME"
 license=('LGPL-2.1-or-later' 'MIT' 'CC-BY-3.0')
 depends=(
   'fcitx5>=5.0.14'

@@ -8,10 +8,10 @@
   <meta property="og:title" content="下载 ModernIME · 开始写下下一句">
   <meta property="og:description" content="选择你的 Linux 系统，安装 ModernIME，开始熟悉而顺手的中文输入。">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://sunshine134679.github.io/ModernIME/download.html">
-  <meta property="og:image" content="https://sunshine134679.github.io/ModernIME/assets/modernime-icon.png">
+  <meta property="og:url" content="https://wgsolg.github.io/ModernIME/download.html">
+  <meta property="og:image" content="https://wgsolg.github.io/ModernIME/assets/modernime-icon.png">
   <meta name="twitter:card" content="summary">
-  <link rel="canonical" href="https://sunshine134679.github.io/ModernIME/download.html">
+  <link rel="canonical" href="https://wgsolg.github.io/ModernIME/download.html">
   <link rel="icon" href="assets/modernime-icon.png" type="image/png">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="support.css">
@@ -32,7 +32,7 @@
   <main id="main" data-download>
     <section class="support-intro page-width" aria-labelledby="download-title">
       <div><p class="section-kicker">开始使用</p><h1 id="download-title">下载 ModernIME</h1><p class="support-lead">选好你的系统，把下一句带到桌面。</p></div>
-      <a class="quiet-link" href="https://github.com/sunshine134679/ModernIME/releases" target="_blank" rel="noopener">发行记录与历史版本 <span aria-hidden="true">↗</span></a>
+      <a class="quiet-link" href="https://github.com/WgSoLg/ModernIME/releases" target="_blank" rel="noopener">发行记录与历史版本 <span aria-hidden="true">↗</span></a>
     </section>
 
     <section class="download-section page-width" id="install" aria-labelledby="platform-title">
@@ -53,7 +53,7 @@
           <fieldset class="download-stage"><legend>你是第一次使用吗？</legend><label><input type="radio" name="install-stage" value="new" checked><span>首次安装</span></label><label><input type="radio" name="install-stage" value="update"><span>已有 ModernIME</span></label></fieldset>
           <p class="download-instruction" id="install-prerequisite">首次安装需配置独立签名密钥与软件源。复制命令后，在终端执行。</p>
           <p class="download-update-note" id="install-update-note" hidden>也可在设置客户端搜索「检查更新」，按提示下载并更新。</p>
-          <a id="install-doc-link" class="quiet-link" href="https://github.com/sunshine134679/ModernIME#快速安装与发行包下载" target="_blank" rel="noopener">完整安装说明与密钥核验 <span aria-hidden="true">↗</span></a>
+          <a id="install-doc-link" class="quiet-link" href="https://github.com/WgSoLg/ModernIME#快速安装与发行包下载" target="_blank" rel="noopener">完整安装说明与密钥核验 <span aria-hidden="true">↗</span></a>
         </div>
         <div class="download-terminal">
           <div class="download-terminal-toolbar"><span>在终端执行</span><button id="copy-install" type="button"><svg class="icon copy-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/></svg><svg class="icon copy-check" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg><span>复制命令</span></button></div>
@@ -68,11 +68,11 @@ fi
 sudo install -d -m 0755 /usr/share/keyrings
 key_file=$(mktemp)
 trap &#x27;rm -f &quot;$key_file&quot;&#x27; EXIT
-curl -fsSL https://sunshine134679.github.io/ModernIME/apt/modernime-archive-keyring.gpg -o &quot;$key_file&quot;
+curl -fsSL https://wgsolg.github.io/ModernIME/apt/modernime-archive-keyring.gpg -o &quot;$key_file&quot;
 sudo install -m 0644 &quot;$key_file&quot; /usr/share/keyrings/modernime-archive-keyring.gpg
 sudo tee /etc/apt/sources.list.d/modernime.sources &gt;/dev/null &lt;&lt;&#x27;REPO&#x27;
 Types: deb
-URIs: https://sunshine134679.github.io/ModernIME/apt
+URIs: https://wgsolg.github.io/ModernIME/apt
 Suites: noble
 Components: main
 Architectures: amd64 arm64
@@ -83,13 +83,13 @@ sudo apt install modernime
 )</code></pre>
         </div>
       </div>
-      <noscript><p class="download-notice">安装方式切换需要 JavaScript。请查看 <a href="https://github.com/sunshine134679/ModernIME#快速安装与发行包下载">完整安装说明</a>，或从 <a href="https://github.com/sunshine134679/ModernIME/releases">GitHub Releases</a> 选择发行包。</p></noscript>
+      <noscript><p class="download-notice">安装方式切换需要 JavaScript。请查看 <a href="https://github.com/WgSoLg/ModernIME#快速安装与发行包下载">完整安装说明</a>，或从 <a href="https://github.com/WgSoLg/ModernIME/releases">GitHub Releases</a> 选择发行包。</p></noscript>
       <p class="download-channel-note">以前用源码或便携包安装？请先<a href="#channel-migration">检查安装渠道</a>，再决定是否切换软件源。</p>
     </section>
 
     <section class="download-release-row page-width" aria-labelledby="release-title">
       <div><h2 id="release-title">也可以直接下载安装包</h2><p>在 GitHub Releases 获取对应发行版与架构的 DEB、RPM、Arch 软件包（<code>.pkg.tar.zst</code>）或便携归档，所有产物均附带 <code>SHA256SUMS.txt</code> 校验清单与独立 GPG 签名（<code>SHA256SUMS.txt.sig</code>）。</p><p class="support-detail">便携归档提供 x86_64 与 aarch64 双架构（glibc ≥ 2.34）；Arch ARM 或其他发行版可使用仓库内置 PKGBUILD 或源码一键构建。</p></div>
-      <a id="download-package" class="button button-secondary" href="https://github.com/sunshine134679/ModernIME/releases/latest" target="_blank" rel="noopener">前往发行页下载 <span aria-hidden="true">↗</span></a>
+      <a id="download-package" class="button button-secondary" href="https://github.com/WgSoLg/ModernIME/releases/latest" target="_blank" rel="noopener">前往发行页下载 <span aria-hidden="true">↗</span></a>
     </section>
 
     <section class="download-next page-width" id="after-install" aria-labelledby="after-install-title">
@@ -104,10 +104,10 @@ sudo apt install modernime
 
     <section class="download-migration page-width" id="channel-migration" aria-labelledby="migration-title">
       <div><p class="section-kicker">已经在用 ModernIME</p><h2 id="migration-title">更新沿用原渠道。</h2><p>APT、DNF、源码和便携安装有各自的更新方式。先在客户端搜索「检查更新」；想从源码或便携安装转到系统包时，使用渠道迁移工具。</p></div>
-      <div class="download-migration-detail"><p>先检查当前安装来源：</p><pre tabindex="0" aria-label="检查安装渠道命令"><code>modernime-migrate-channel --check</code></pre><p>迁移前会备份并校验数据。失败时回退程序，保留迁移期间的学习、词典和设置，不自动覆盖为旧数据。</p><a class="quiet-link" href="https://github.com/sunshine134679/ModernIME#install-channel-migration" target="_blank" rel="noopener">查看完整迁移步骤 <span aria-hidden="true">↗</span></a></div>
+      <div class="download-migration-detail"><p>先检查当前安装来源：</p><pre tabindex="0" aria-label="检查安装渠道命令"><code>modernime-migrate-channel --check</code></pre><p>迁移前会备份并校验数据。失败时回退程序，保留迁移期间的学习、词典和设置，不自动覆盖为旧数据。</p><a class="quiet-link" href="https://github.com/WgSoLg/ModernIME#install-channel-migration" target="_blank" rel="noopener">查看完整迁移步骤 <span aria-hidden="true">↗</span></a></div>
     </section>
   </main>
-  <footer class="page-width site-footer"><div><a class="brand" href="index.html"><img src="assets/modernime-icon.png" width="28" height="28" alt=""><span>ModernIME</span></a><p>为 Linux 桌面的每一次表达。</p></div><div class="footer-links"><a href="download.html">下载与安装</a><a href="help.html">使用帮助</a><a href="https://github.com/sunshine134679/ModernIME" target="_blank" rel="noopener">GitHub</a><a href="https://github.com/sunshine134679/ModernIME/blob/main/LICENSE" target="_blank" rel="noopener">开源许可</a></div></footer>
+  <footer class="page-width site-footer"><div><a class="brand" href="index.html"><img src="assets/modernime-icon.png" width="28" height="28" alt=""><span>ModernIME</span></a><p>为 Linux 桌面的每一次表达。</p></div><div class="footer-links"><a href="download.html">下载与安装</a><a href="help.html">使用帮助</a><a href="https://github.com/WgSoLg/ModernIME" target="_blank" rel="noopener">GitHub</a><a href="https://github.com/WgSoLg/ModernIME/blob/main/LICENSE" target="_blank" rel="noopener">开源许可</a></div></footer>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

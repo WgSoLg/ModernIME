@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 
 
-RELEASE_ROOT = "https://github.com/sunshine134679/ModernIME/releases/download/"
+RELEASE_ROOT = "https://github.com/WgSoLg/ModernIME/releases/download/"
 MAX_DOWNLOAD = 1024 * 1024 * 1024
 MAX_UNPACKED = 3 * 1024 * 1024 * 1024
 MAX_MEMBERS = 50000

@@ -49,7 +49,7 @@ cat << EOF > "${stage_dir}/${tar_name}/README.txt"
 ModernIME - Modern Fcitx5 Pinyin Input Method
 Version: ${version}
 Target Platform: Linux ${target_arch} (glibc >= 2.34, libstdc++ >= 3.4.30)
-Repository: https://github.com/sunshine134679/ModernIME
+Repository: https://github.com/WgSoLg/ModernIME
 
 Requirements:
   - Architecture: ${target_arch} / ${alt_arch}
