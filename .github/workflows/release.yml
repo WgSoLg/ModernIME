@@ -1196,7 +1196,7 @@ jobs:
           active_rows = [r for r in rows if "](http" in r[1] or "](http" in r[2]]
           if active_rows:
               print("\n## 下载安装包\n")
-              print("> 💡 **推荐使用 [ModernIME 官方网站](https://sunshine134679.github.io/ModernIME/download.html)** — 一键配置系统软件源，后续随系统平滑自动升级；也可在下方按系统直接下载安装包：\n")
+              print("> **推荐使用 [ModernIME 官方网站](https://sunshine134679.github.io/ModernIME/download.html)** — 一键配置系统软件源，后续随系统平滑自动升级；也可在下方按系统直接下载安装包：\n")
               print("| 发行版 | 普通 64 位电脑（Intel / AMD） | ARM 64 位设备 |")
               print("| :--- | :---: | :---: |")
               for sys_name, x64_col, arm_col in active_rows:
