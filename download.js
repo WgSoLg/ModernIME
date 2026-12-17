@@ -8,8 +8,8 @@
   const copyButton = root.querySelector('#copy-install');
   if (!platformTabs || !commandElement || !copyButton) return;
 
-  const repository = 'https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method';
-  const packageRoot = 'https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method';
+  const repository = 'https://github.com/sunshine134679/ModernIME';
+  const packageRoot = 'https://sunshine134679.github.io/ModernIME';
 
 const installOptions = {
   ubuntu: {
@@ -154,7 +154,7 @@ sudo pacman -Sy modernime
     heading: '便携归档或源码构建安装', support: '其他发行版、自定义前缀或全架构源码编译。', badge: '通用包与源码',
     prerequisite: '便携归档支持 x86_64 与 aarch64（glibc ≥ 2.34）；源码构建需 C++20、CMake ≥ 3.24 与 Fcitx5/LibIME 开发库。',
     documentation: repository + '#方式二从源码一键构建安装', linkLabel: '查看完整构建依赖',
-    command: `git clone https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method.git ModernIME
+    command: `git clone https://github.com/sunshine134679/ModernIME.git
 cd ModernIME
 # 先按文档安装系统依赖，再执行：
 MODERNIME_PREFIX="$HOME/.local" ./install.sh`

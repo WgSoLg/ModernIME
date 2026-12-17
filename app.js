@@ -11,8 +11,8 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
 }
 
 
-const repository = 'https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method';
-const packageRoot = 'https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method';
+const repository = 'https://github.com/sunshine134679/ModernIME';
+const packageRoot = 'https://sunshine134679.github.io/ModernIME';
 
 function landText(element, value) {
   element.textContent = value;
