@@ -502,7 +502,7 @@ int main(int argc, char **argv) {
         "  Candidate: 0.1.8\n"
         "  Version table:\n"
         " *** 0.1.8 700\n"
-        "        700 https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/apt noble/main amd64 Packages\n"
+        "        700 https://sunshine134679.github.io/ModernIME/apt noble/main amd64 Packages\n"
         "        100 /var/lib/dpkg/status\n"
         "EOF\n"
         "exit 0\n");

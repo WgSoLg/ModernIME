@@ -1,6 +1,6 @@
 # ModernIME
 
-**官方网站：[了解 ModernIME 与下载安装](https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/)** · [GitHub Releases](https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method/releases/latest)
+**官方网站：[了解 ModernIME 与下载安装](https://sunshine134679.github.io/ModernIME/)** · [GitHub Releases](https://github.com/sunshine134679/ModernIME/releases/latest)
 
 ModernIME 是一个面向 Linux 桌面的 Fcitx5 中文输入法，提供全拼/简拼、小鹤与自然码双拼、可配置模糊音、本地用户学习、个人词典与快捷短语、临时英文、候选置顶、拆字查字、离线计算器、符号搜索与收藏、剪贴板历史与收藏，以及独立 GTK3 设置客户端。X11 使用自绘候选栏，Wayland 通过 Fcitx5 连接应用或桌面候选面板。功能和兼容性的实际验证范围见下文及项目验收记录。
 
@@ -10,7 +10,7 @@ ModernIME 推荐在下列已支持的系统使用 **签名 APT / DNF 软件源**
 
 ### 方式一：软件源安装与预编译安装包
 
-按下方说明配置对应系统的软件源，或进入 [GitHub Releases 页面](https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method/releases) 下载适合您系统架构的安装包。已有脚本安装请先[迁移安装渠道](#install-channel-migration)，避免跨渠道覆盖。
+按下方说明配置对应系统的软件源，或进入 [GitHub Releases 页面](https://github.com/sunshine134679/ModernIME/releases) 下载适合您系统架构的安装包。已有脚本安装请先[迁移安装渠道](#install-channel-migration)，避免跨渠道覆盖。
 
 #### 平台与资产兼容矩阵
 
@@ -37,13 +37,13 @@ ModernIME 采用符合现代 Debian 安全规范的 **Deb822 `.sources` 格式**
 ```bash
 # 1. 下载并核验独立 GPG 签名密钥环（二进制 OpenPGP 格式，仅授权给 ModernIME 源）
 sudo install -d -m 0755 /usr/share/keyrings
-curl -fsSL https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/apt/modernime-archive-keyring.gpg \
+curl -fsSL https://sunshine134679.github.io/ModernIME/apt/modernime-archive-keyring.gpg \
     | sudo tee /usr/share/keyrings/modernime-archive-keyring.gpg >/dev/null
 sudo chmod 0644 /usr/share/keyrings/modernime-archive-keyring.gpg
 
 # 首次安装建议核对公钥指纹（与仓库及 GitHub Release 中的 KEY-FINGERPRINTS.txt 比对）：
 gpg --show-keys --with-fingerprint /usr/share/keyrings/modernime-archive-keyring.gpg
-curl -fsSL https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/apt/KEY-FINGERPRINTS.txt
+curl -fsSL https://sunshine134679.github.io/ModernIME/apt/KEY-FINGERPRINTS.txt
 
 # 2. 写入 Deb822 仓库配置（自动匹配 Ubuntu 24.04 noble / Debian 13 trixie / Debian 12 bookworm）
 SUITE="$(. /etc/os-release && echo "${VERSION_CODENAME:-noble}")"
@@ -53,7 +53,7 @@ case "${SUITE}" in
 esac
 sudo tee /etc/apt/sources.list.d/modernime.sources >/dev/null <<EOF
 Types: deb
-URIs: https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/apt
+URIs: https://sunshine134679.github.io/ModernIME/apt
 Suites: ${SUITE}
 Components: main
 Architectures: amd64 arm64
@@ -78,7 +78,7 @@ apt-cache madison modernime
 sudo apt install -y --allow-downgrades modernime=0.1.9
 
 # 6. 密钥轮换更新（若项目发布密钥轮换公告，重新拉取合并公钥环即可无缝过渡）
-curl -fsSL https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/apt/modernime-archive-keyring.gpg \
+curl -fsSL https://sunshine134679.github.io/ModernIME/apt/modernime-archive-keyring.gpg \
     | sudo tee /usr/share/keyrings/modernime-archive-keyring.gpg >/dev/null
 
 # 7. 移除 APT 仓库与签名密钥环
@@ -128,11 +128,11 @@ FEDORA_VER="$(. /etc/os-release && echo "${VERSION_ID}")"
 sudo tee "/etc/yum.repos.d/modernime-fedora-${FEDORA_VER}.repo" >/dev/null <<EOF
 [modernime-fedora-${FEDORA_VER}]
 name=ModernIME Repository for Fedora ${FEDORA_VER} (\$basearch)
-baseurl=https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/rpm/fc${FEDORA_VER}/\$basearch
+baseurl=https://sunshine134679.github.io/ModernIME/rpm/fc${FEDORA_VER}/\$basearch
 enabled=1
 gpgcheck=1
 repo_gpgcheck=1
-gpgkey=https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/rpm/RPM-GPG-KEY-modernime
+gpgkey=https://sunshine134679.github.io/ModernIME/rpm/RPM-GPG-KEY-modernime
 metadata_expire=6h
 EOF
 
@@ -140,11 +140,11 @@ EOF
 sudo tee /etc/yum.repos.d/modernime-openeuler-24.09.repo >/dev/null <<'EOF'
 [modernime-openeuler-24.09]
 name=ModernIME Repository for openEuler 24.09 ($basearch)
-baseurl=https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/rpm/oe2409/$basearch
+baseurl=https://sunshine134679.github.io/ModernIME/rpm/oe2409/$basearch
 enabled=1
 gpgcheck=1
 repo_gpgcheck=1
-gpgkey=https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/rpm/RPM-GPG-KEY-modernime
+gpgkey=https://sunshine134679.github.io/ModernIME/rpm/RPM-GPG-KEY-modernime
 metadata_expire=6h
 EOF
 
@@ -163,7 +163,7 @@ sudo dnf clean all
 **方式 B：离线安装本地 `.rpm` 包（已内置 OpenPGP 包签名）**
 ```bash
 # 导入签名公钥后通过 dnf 安装本地已签名 RPM（自动从已配置仓库解析并补齐依赖）：
-sudo rpm --import https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/rpm/RPM-GPG-KEY-modernime
+sudo rpm --import https://sunshine134679.github.io/ModernIME/rpm/RPM-GPG-KEY-modernime
 sudo dnf install -y ./modernime-*.rpm
 ```
 
@@ -171,16 +171,16 @@ sudo dnf install -y ./modernime-*.rpm
 
 ```bash
 # 1. 导入并本地信任签名公钥（可在 KEY-FINGERPRINTS.txt 核对指纹）
-curl -fsSL https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/arch/modernime-arch-keyring.asc \
+curl -fsSL https://sunshine134679.github.io/ModernIME/arch/modernime-arch-keyring.asc \
   | sudo pacman-key --add -
-sudo pacman-key --lsign-key "$(curl -fsSL https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/arch/KEY-FINGERPRINTS.txt | awk '/^Fingerprint:/{print $2; exit}')"
+sudo pacman-key --lsign-key "$(curl -fsSL https://sunshine134679.github.io/ModernIME/arch/KEY-FINGERPRINTS.txt | awk '/^Fingerprint:/{print $2; exit}')"
 
 # 2. 在 /etc/pacman.conf 末尾加入签名仓库（当前提供 x86_64 预编译包）
 sudo tee -a /etc/pacman.conf >/dev/null <<'EOF'
 
 [modernime]
 SigLevel = Required DatabaseRequired
-Server = https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/arch/$arch
+Server = https://sunshine134679.github.io/ModernIME/arch/$arch
 EOF
 
 # 3. 同步并安装 / 升级
@@ -279,10 +279,10 @@ sudo pacman -S --needed \
 安装与数据备份工具需要 Python 3.10 或更高版本；会话启动使用 `coreutils` 的 `timeout` 限制远程状态查询时间。客户端在线更新使用 Python SSL 与 `ca-certificates` 验证 HTTPS，使用 glibc 的 `ldd` 检查便携包运行库。CMake 会检查这些工具，正常安装仍为离线流程。
 ```bash
 # 克隆仓库 (推荐 HTTPS)
-git clone https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method.git
+git clone https://github.com/sunshine134679/ModernIME.git
 # 或使用 SSH:
-# git clone git@github.com:sunshine134679/fcitx5-linux-pinyin-input-method.git
-cd fcitx5-linux-pinyin-input-method
+# git clone git@github.com:sunshine134679/ModernIME.git
+cd ModernIME
 
 # 执行自动安装脚本（默认安装到 ~/.local）
 ./install.sh
@@ -509,7 +509,7 @@ GNOME 扩展仅在当前 GNOME 图形与 DBus 会话中自动部署。ModernIME 
 
 候选排序采用有界基础先验与常用单字显著度先验，冷启动下常用单字（如“试”、“键”）进入前 5 且核心字稳居第 1；长句输入（如 `nihaoshijie`）中未学习单字前缀（如“你”）直接进入首页候选并支持单字消费。强历史竞争下成熟学习者享受休眠折扣折减，连续选择目标（如 50 次）后彻底扭转偏好，并在进程重开后稳定保持首选。英文前缀补全（如 `compu`）保留最多 3 项合法未屏蔽预测并消费实际输入字节，同时严格保持短拼中文保护与中英双属性仲裁规则。近期明确选择窗口只属于当前会话，失焦/显式重置、敏感或禁学会清理，不作为永久置顶。已有真实学习次数和原时间衰减保留。关闭学习仍遵守已有删除屏蔽，禁学时不会创建新学习数据库。
 
-解码评分按 LibIME 的高分更优语义参与候选排序，纠错与近音补充保留适度扣分；个人词没有原生解码分时，由自身学习和词典证据排序。此次修复保留既有学习、消费范围及权重，固定 78 组输入的首选保持一致；这不代表已经证明整体准确率提升。验证与回退范围见[候选解码评分验收](https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method/blob/a44f9ac71241130e50c207340fd53133d4372b67/docs/%E5%80%99%E9%80%89%E8%A7%A3%E7%A0%81%E8%AF%84%E5%88%86%E9%AA%8C%E6%94%B6-2026-11-08.md)。
+解码评分按 LibIME 的高分更优语义参与候选排序，纠错与近音补充保留适度扣分；个人词没有原生解码分时，由自身学习和词典证据排序。此次修复保留既有学习、消费范围及权重，固定 78 组输入的首选保持一致；这不代表已经证明整体准确率提升。验证与回退范围见[候选解码评分验收](https://github.com/sunshine134679/ModernIME/blob/a44f9ac71241130e50c207340fd53133d4372b67/docs/%E5%80%99%E9%80%89%E8%A7%A3%E7%A0%81%E8%AF%84%E5%88%86%E9%AA%8C%E6%94%B6-2026-11-08.md)。
 
 算法维护从[架构与特性契约](docs/ALGORITHM_ARCHITECTURE.md)进入：查模块职责、数据流、参数用途和成熟特性的保护边界；新增、调整或删除特性按[算法变更指南](docs/ALGORITHM_CHANGE_GUIDE.md)记录影响与验证。已实现特性及体验底线继续保存在[算法演化手册](docs/ALGORITHM_EVOLUTION.md)。架构中的迁移阶段和拟建 CI 检查是后续设计，不代表已经完成代码重构。
 
@@ -584,7 +584,7 @@ GNOME 扩展仅在当前 GNOME 图形与 DBus 会话中自动部署。ModernIME 
   - **输入时即时召唤**：在中文输入状态输入触发字母（默认 `v`）后紧跟触发数字（默认 `2`）即可打开剪贴板垂直列表；键盘上下方向键可在列表间逐项移动游标，普通横向候选栏支持按上下方向键整页快速翻页；全面支持鼠标左键无死区几何命中并直接单击选词上屏；
   - 外部删除或清空后，未变化的系统剪贴板不会重新收录；实际复制内容发生变化后才再次记录。没有待保存内容时不回写旧历史；保存失败的重试会在最新磁盘历史上合并新复制条目，保留外部删除结果。
   - 无读取权限或临时读取失败时保留历史文件，权限恢复后重读；只有确认结构损坏才在写入锁内重新核实并备份隔离，避免误处理外部编辑器已修复的历史。
-  - 历史加载、重载与保存由后台线程处理。首次加载时 V+2 显示“正在读取剪贴板”，读取失败显示“剪贴板暂不可用”；提示不能上屏，加载完成后可直接选择，Esc 取消后不会自动重开。已打开的正常列表保持顺序，重新打开时使用最新历史。最多保留 30 条，每条不超过 1MiB；满容量长文本菜单仍有可感知的打开开销，实测范围见[异步持久化验收](https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method/blob/a44f9ac71241130e50c207340fd53133d4372b67/docs/%E5%89%AA%E8%B4%B4%E6%9D%BF%E5%BC%82%E6%AD%A5%E6%8C%81%E4%B9%85%E5%8C%96%E9%AA%8C%E6%94%B6-2026-11-08.md)。
+  - 历史加载、重载与保存由后台线程处理。首次加载时 V+2 显示“正在读取剪贴板”，读取失败显示“剪贴板暂不可用”；提示不能上屏，加载完成后可直接选择，Esc 取消后不会自动重开。已打开的正常列表保持顺序，重新打开时使用最新历史。最多保留 30 条，每条不超过 1MiB；满容量长文本菜单仍有可感知的打开开销，实测范围见[异步持久化验收](https://github.com/sunshine134679/ModernIME/blob/a44f9ac71241130e50c207340fd53133d4372b67/docs/%E5%89%AA%E8%B4%B4%E6%9D%BF%E5%BC%82%E6%AD%A5%E6%8C%81%E4%B9%85%E5%8C%96%E9%AA%8C%E6%94%B6-2026-11-08.md)。
   - 仅在功能和输入总开关开启、ModernIME 为当前输入法、输入框有焦点且未标为 Password/Sensitive 时采集。启动或恢复采集后的首次读取仅建立基线，避免补记暂停期间的内容；首次轮询前的新复制也可能被跳过，之后内容发生变化才记录。此保护依赖应用正确报告敏感状态，不能识别所有复制来源；原有 Shift 中英切换不暂停采集。
   - **设置端历史管理**：设置客户端剪贴板页面采用紧凑记录卡片，以文字标签区分代码、网址、多行与纯文本，并显示行数；超过 2 行或 120 字符的长条目自动折叠精简预览，配备专属「展开 / 收起」按键实现无缝代码等宽展开；提供单项即时复制/删除与全量清空二次确认；删除按界面所选文本定位，即使外部插入或重排历史也不会删错条目；支持 `modernime-settings -c` 命令行直达；
 - **智能个性化学习引擎（PersonalEngine）与 LMDB 高性能持久化**：
@@ -679,7 +679,7 @@ GNOME 扩展仅在当前 GNOME 图形与 DBus 会话中自动部署。ModernIME 
 
 ### 5. 质量与性能说明
 
-此前的商业输入法评分表缺少可复核的同条件测量，已撤下；目前不宣称固定的对标达成率、超越商业输入法或零延迟。已实施能力、直接测量条件和剩余边界见[升级路线图](https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method/blob/535fbb3df9f78de553584e6d00d2bdc29ba7dacc/docs/%E5%85%A8%E9%9D%A2%E5%8D%87%E7%BA%A7%E5%AE%A1%E8%AE%A1%E4%B8%8E%E8%B7%AF%E7%BA%BF%E5%9B%BE-2026-11-08.md)。版本化质量语料及跨应用桌面综合验收仍在推进，局部构建和检查通过不代表整体产品验收完成。
+此前的商业输入法评分表缺少可复核的同条件测量，已撤下；目前不宣称固定的对标达成率、超越商业输入法或零延迟。已实施能力、直接测量条件和剩余边界见[升级路线图](https://github.com/sunshine134679/ModernIME/blob/535fbb3df9f78de553584e6d00d2bdc29ba7dacc/docs/%E5%85%A8%E9%9D%A2%E5%8D%87%E7%BA%A7%E5%AE%A1%E8%AE%A1%E4%B8%8E%E8%B7%AF%E7%BA%BF%E5%9B%BE-2026-11-08.md)。版本化质量语料及跨应用桌面综合验收仍在推进，局部构建和检查通过不代表整体产品验收完成。
 
 ### 拼音内部音节歧义
 
@@ -708,7 +708,7 @@ python3 tools/replay_pinyin_quality.py --binary build/dev/tools/modernime_pinyin
 
 X11 会话使用 ModernIME 自绘候选栏，锚定到光标下方，靠近屏幕底部时翻到上方。Wayland 会话使用应用提供的候选面板或由 Fcitx5 选择可用的桌面面板；GNOME Shell 面板需启用随项目提供的输入法面板扩展（Kimpanel）。安装、自启与设置中的重启均保留自动 UI 选择。请勿在 Wayland 下强制 `-u modernime-ui`：GTK 自绘弹窗无法跨应用定位。“系统与诊断”会区分GNOME面板未安装、等待重新登录、未启用、运行中和旧面板运行中；已发现但未启用的项目面板可直接启用，无需重启Fcitx5。概览会提示面板未就绪，并提供诊断入口。GNOME 面板的字体、配色、轮廓和间距通过“候选与外观 → 打开 GNOME 面板设置”调整，默认跟随桌面；设置客户端的自绘预览不代表该面板；扩展不可用时请在“系统与诊断”检查会话与扩展状态。
 
-Ubuntu 24.04 / GNOME 46 的隔离桌面已验证原生 GTK、Qt 5.15 Wayland、Chrome 157 原生 Wayland 和系统概览搜索通过实际按键上屏中文；概览搜索支持在表情后插入中文而不破坏已有字符。Chrome 使用 `--ozone-platform=wayland --enable-wayland-ime --wayland-text-input-version=3`，Fcitx 的 IBus 前端需启用。随项目提供的扩展现会在 GNOME 46 新输入连接建立后恢复已有输入焦点及输入框类型；已验证先打开浏览器、再启动输入法时无需重新聚焦即可输入中文，密码框仍保持原始输入。该恢复适配仅针对 GNOME 46；扩展更新仍需重新登录加载。跨应用验证与限制记录在[升级路线图](https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method/blob/535fbb3df9f78de553584e6d00d2bdc29ba7dacc/docs/%E5%85%A8%E9%9D%A2%E5%8D%87%E7%BA%A7%E5%AE%A1%E8%AE%A1%E4%B8%8E%E8%B7%AF%E7%BA%BF%E5%9B%BE-2026-11-08.md)，不代表所有应用版本和显示配置均已验证。
+Ubuntu 24.04 / GNOME 46 的隔离桌面已验证原生 GTK、Qt 5.15 Wayland、Chrome 157 原生 Wayland 和系统概览搜索通过实际按键上屏中文；概览搜索支持在表情后插入中文而不破坏已有字符。Chrome 使用 `--ozone-platform=wayland --enable-wayland-ime --wayland-text-input-version=3`，Fcitx 的 IBus 前端需启用。随项目提供的扩展现会在 GNOME 46 新输入连接建立后恢复已有输入焦点及输入框类型；已验证先打开浏览器、再启动输入法时无需重新聚焦即可输入中文，密码框仍保持原始输入。该恢复适配仅针对 GNOME 46；扩展更新仍需重新登录加载。跨应用验证与限制记录在[升级路线图](https://github.com/sunshine134679/ModernIME/blob/535fbb3df9f78de553584e6d00d2bdc29ba7dacc/docs/%E5%85%A8%E9%9D%A2%E5%8D%87%E7%BA%A7%E5%AE%A1%E8%AE%A1%E4%B8%8E%E8%B7%AF%E7%BA%BF%E5%9B%BE-2026-11-08.md)，不代表所有应用版本和显示配置均已验证。
 
 概览搜索现在共用 GNOME 原生异步输入链路，扩展只负责候选面板和菜单，不再同步拦截搜索框按键或自行插入提交文本。概览搜索与上述 Wayland 浏览器均需要 Fcitx 的 IBus 前端；若曾手动禁用，请在 Fcitx 附加组件中重新启用。GNOME 46 已验证空格及实际鼠标选词、表情后的中文插入和退出概览后的面板隐藏。
 

@@ -4,7 +4,7 @@ pkgver=0.2.19
 pkgrel=1
 pkgdesc="Modern Fcitx5 Pinyin Input Method for Linux Desktops"
 arch=('x86_64' 'aarch64')
-url="https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method"
+url="https://github.com/sunshine134679/ModernIME"
 license=('LGPL-2.1-or-later' 'MIT' 'CC-BY-3.0')
 depends=(
   'fcitx5>=5.0.14'
@@ -45,7 +45,9 @@ sha256sums=('SKIP')
 
 build() {
   local src_dir="${srcdir}/${pkgname}-${pkgver}"
-  if [ ! -d "${src_dir}" ] && [ -d "${srcdir}/fcitx5-linux-pinyin-input-method-${pkgver}" ]; then
+  if [ ! -d "${src_dir}" ] && [ -d "${srcdir}/ModernIME-${pkgver}" ]; then
+    src_dir="${srcdir}/ModernIME-${pkgver}"
+  elif [ ! -d "${src_dir}" ] && [ -d "${srcdir}/fcitx5-linux-pinyin-input-method-${pkgver}" ]; then
     src_dir="${srcdir}/fcitx5-linux-pinyin-input-method-${pkgver}"
   fi
   cmake -S "${src_dir}" -B "${srcdir}/build" \

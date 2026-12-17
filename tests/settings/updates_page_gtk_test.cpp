@@ -292,19 +292,19 @@ if sys.argv[1] != '-c':
     os.execv('/usr/bin/python3', ['/usr/bin/python3', *sys.argv[1:]])
 root = pathlib.Path(os.environ['UPDATE_TEST_ROOT'])
 def urlopen(request, timeout):
-    if request.full_url.startswith('https://raw.githubusercontent.com/sunshine134679/fcitx5-linux-pinyin-input-method/'):
+    if request.full_url.startswith('https://raw.githubusercontent.com/sunshine134679/ModernIME/'):
         assert timeout <= 6
         with (root / 'notes-queries').open('a') as log:
             log.write(request.full_url + '\n')
         if (root / 'notes-fail').exists():
             raise urllib.error.URLError('fixture notes unavailable')
         return io.BytesIO((root / 'release-notes.md').read_bytes())
-    if request.full_url == 'https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method/releases/latest':
+    if request.full_url == 'https://github.com/sunshine134679/ModernIME/releases/latest':
         assert request.get_method() == 'HEAD'
         response = io.BytesIO()
-        response.geturl = lambda: 'https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method/releases/tag/' + json.loads((root / 'release.json').read_text())['tag_name']
+        response.geturl = lambda: 'https://github.com/sunshine134679/ModernIME/releases/tag/' + json.loads((root / 'release.json').read_text())['tag_name']
         return response
-    assert request.full_url == 'https://api.github.com/repos/sunshine134679/fcitx5-linux-pinyin-input-method/releases/latest'
+    assert request.full_url == 'https://api.github.com/repos/sunshine134679/ModernIME/releases/latest'
     assert timeout <= 10
     with (root / 'online-queries').open('a') as log:
         log.write('query\n')
@@ -463,7 +463,7 @@ exec(sys.argv[2])
               "failed Markdown fallback must retain loaded notes and offer retry while preserving the checked version");
         auto *notesLink = findTarget(page.widget(), "updates-release-link");
         gtk_button_clicked(GTK_BUTTON(notesLink));
-        check(openedUri == "https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method/releases/tag/v0.1.26",
+        check(openedUri == "https://github.com/sunshine134679/ModernIME/releases/tag/v0.1.26",
               "the browser action must open this exact release when the notes request fails");
         openedUri.clear();
         check(!std::filesystem::exists(root / "authorization-forbidden"),

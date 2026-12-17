@@ -81,7 +81,7 @@ pkg_name = "modernime"
 license_str = "LGPL-2.1-or-later AND MIT AND CC-BY-3.0"
 summary_str = "Modern Fcitx5 Pinyin Input Method for Linux Desktops"
 desc_str = "ModernIME Chinese Pinyin Input Method for Fcitx5 with GTK3 settings client, LibIME dictionaries, and transactional SQLite/LMDB learning store."
-url_str = "https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method"
+url_str = "https://github.com/sunshine134679/ModernIME"
 
 # Collect staged files and populate complete per-file metadata required by native rpm/rpmkeys/dnf
 dirnames = []

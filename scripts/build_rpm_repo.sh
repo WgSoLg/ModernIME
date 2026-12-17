@@ -10,7 +10,7 @@ project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 output_dir=""
 distro_id="oe2409"
 target_arch="x86_64"
-repo_url="https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/rpm"
+repo_url="https://sunshine134679.github.io/ModernIME/rpm"
 gpg_home="${GNUPGHOME:-}"
 gpg_key_id="${MODERNIME_GPG_KEY_ID:-}"
 gpg_private_key_file=""

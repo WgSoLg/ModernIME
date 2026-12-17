@@ -31,7 +31,7 @@ std::string webLink(std::string_view target, std::string_view version) {
         "0123456789.-abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
     if (version.empty() || version.find_first_not_of(versionCharacters) != version.npos)
         return {};
-    std::string base = "https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method/blob/v";
+    std::string base = "https://github.com/sunshine134679/ModernIME/blob/v";
     base += version;
     base += "/docs/releases/";
     auto *uri = g_uri_resolve_relative(base.c_str(), std::string(target).c_str(),

@@ -1,7 +1,7 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: modernime
 Upstream-Contact: ModernIME Maintainers <sunshine134679@users.noreply.github.com>
-Source: https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method
+Source: https://github.com/sunshine134679/ModernIME
 
 Files: *
 Copyright: 2026 ModernIME Contributors

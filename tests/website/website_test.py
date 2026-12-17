@@ -103,7 +103,7 @@ class WebsiteTests(unittest.TestCase):
             text = "".join(c for c in text if not unicodedata.category(c).startswith("P") or c in "-_")
             return text.replace(" ", "-")
         readme_slugs = {slug(line) for line in readme.splitlines() if line.startswith("#")}
-        repository_path = "/sunshine134679/fcitx5-linux-pinyin-input-method"
+        repository_path = "/sunshine134679/ModernIME"
         readme_paths = {repository_path, repository_path + "/blob/main/README.md"}
         for path, page in pages.items():
             with self.subTest(page=path.name):
@@ -130,7 +130,7 @@ class WebsiteTests(unittest.TestCase):
                         self.assertIn(unquote(url.fragment), pages[target].ids, f"{path.name}: {href}")
 
     def test_high_resolution_screenshots_and_publish_metadata(self):
-        base = "https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/"
+        base = "https://sunshine134679.github.io/ModernIME/"
         for page in PAGE_ASSETS:
             html = (ROOT / "website" / page).read_text()
             canonical = base if page == "index.html" else base + page

@@ -7,7 +7,7 @@ set -euo pipefail
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
 output_dir=""
-repo_url="https://sunshine134679.github.io/fcitx5-linux-pinyin-input-method/arch"
+repo_url="https://sunshine134679.github.io/ModernIME/arch"
 target_arch="x86_64"
 gpg_home="${GNUPGHOME:-}"
 gpg_key_id="${MODERNIME_GPG_KEY_ID:-}"

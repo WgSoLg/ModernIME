@@ -660,7 +660,7 @@ UpdateStatus UpdateController::checkOnlineRelease(const Environment &environment
     constexpr const char *query = R"py(
 import json, re, sys, time, urllib.error, urllib.parse, urllib.request
 try:
-    base = 'https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method'
+    base = 'https://github.com/sunshine134679/ModernIME'
     deadline = time.monotonic() + 12
     def timeout():
         remaining = deadline - time.monotonic()
@@ -674,7 +674,7 @@ try:
             raise ValueError('发布信息过大')
         return raw
     request = urllib.request.Request(
-        'https://api.github.com/repos/sunshine134679/fcitx5-linux-pinyin-input-method/releases/latest',
+        'https://api.github.com/repos/sunshine134679/ModernIME/releases/latest',
         headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'ModernIME-update-check'})
     try:
         raw = read(request, 1048576)
@@ -708,7 +708,7 @@ try:
         for filename in (f'v{version}-发布说明.md', f'v{version}.md'):
             path = urllib.parse.quote(tag + '/docs/releases/' + filename, safe='/')
             request = urllib.request.Request(
-                'https://raw.githubusercontent.com/sunshine134679/fcitx5-linux-pinyin-input-method/' + path,
+                'https://raw.githubusercontent.com/sunshine134679/ModernIME/' + path,
                 headers={'User-Agent': 'ModernIME-update-check'})
             try:
                 body = read(request, 262144).decode('utf-8-sig')
@@ -749,7 +749,7 @@ except Exception as error:
     std::getline(response, status.downloadUrl);
     std::getline(response, status.changelogError);
     if (status.candidateVersion.empty() || !status.downloadUrl.starts_with(
-            "https://github.com/sunshine134679/fcitx5-linux-pinyin-input-method/releases/tag/")) {
+            "https://github.com/sunshine134679/ModernIME/releases/tag/")) {
         status.candidateVersion.clear();
         status.downloadUrl.clear();
         return fail("发布信息不完整。");
