@@ -509,23 +509,4 @@ PYEOF
     fi
 done
 
-# Copy client configs and keyrings into assets_dir for Release attachment convenience
-cp -f "$pages_dir/apt/modernime-archive-keyring.gpg" "$assets_dir/"
-cp -f "$pages_dir/apt/modernime-archive-keyring.asc" "$assets_dir/"
-cp -f "$pages_dir/apt/KEY-FINGERPRINTS.txt" "$assets_dir/"
-for suite in "${built_apt_suites[@]}"; do
-    cp -f "$pages_dir/apt/client/modernime-${suite}.sources" "$assets_dir/"
-done
-cp -f "$pages_dir/apt/client/99-modernime.pref" "$assets_dir/"
-cp -f "$pages_dir/rpm/RPM-GPG-KEY-modernime" "$assets_dir/"
-for repo_file in "$pages_dir/rpm/client"/*.repo; do
-    [[ -f "$repo_file" ]] || continue
-    cp -f "$repo_file" "$assets_dir/"
-done
-if [[ -d "$pages_dir/arch/client" ]]; then
-    cp -f "$pages_dir/arch/modernime-arch-keyring.asc" "$assets_dir/"
-    cp -f "$pages_dir/arch/modernime-arch-keyring.gpg" "$assets_dir/"
-    cp -f "$pages_dir/arch/client/modernime-pacman.conf" "$assets_dir/"
-fi
-
 printf 'Static Pages repository tree ready at: %s\n' "$pages_dir"

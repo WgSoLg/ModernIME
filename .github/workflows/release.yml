@@ -1052,7 +1052,13 @@ jobs:
           print(f"Verified byte identity and OpenPGP signatures for {len(targets)} RPM artifacts.")
           PYEOF
 
-      - name: Generate Detached GPG Signatures for Release Assets
+      - name: Compute Checksums
+        run: |
+          cd release-assets
+          find . -maxdepth 1 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.pkg.tar.zst' -o -name '*.tar.gz' \) -printf '%f\0' | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Generate Detached GPG Signature for Release Checksums
         env:
           MODERNIME_GPG_PRIVATE_KEY: ${{ secrets.MODERNIME_GPG_PRIVATE_KEY }}
           MODERNIME_GPG_KEY_ID: ${{ secrets.MODERNIME_GPG_KEY_ID }}
@@ -1073,19 +1079,10 @@ jobs:
           unset DISPLAY WAYLAND_DISPLAY
           printf '%s\n' "$MODERNIME_GPG_PRIVATE_KEY" | gpg --batch --no-tty --quiet --pinentry-mode loopback --passphrase "${MODERNIME_GPG_PASSPHRASE:-}" --import
           key_id="${MODERNIME_GPG_KEY_ID:-$(gpg --batch --no-tty --with-colons --list-secret-keys | awk -F: '/^sec:/ {print $5; exit}')}"
-          for asset in release-assets/*.deb release-assets/*.rpm release-assets/*.pkg.tar.zst release-assets/*.tar.gz; do
-            [ -f "$asset" ] || continue
-            gpg --batch --no-tty --yes --pinentry-mode loopback --passphrase "${MODERNIME_GPG_PASSPHRASE:-}" \
-              -u "$key_id" --digest-algo SHA256 --armor --detach-sign -o "${asset}.sig" "$asset"
-          done
+          gpg --batch --no-tty --yes --pinentry-mode loopback --passphrase "${MODERNIME_GPG_PASSPHRASE:-}" \
+            -u "$key_id" --digest-algo SHA256 --armor --detach-sign -o release-assets/SHA256SUMS.txt.sig release-assets/SHA256SUMS.txt
           gpgconf --homedir "$sig_gpg" --kill gpg-agent >/dev/null 2>&1 || true
           rm -rf -- "$sig_gpg"
-
-      - name: Compute Checksums
-        run: |
-          cd release-assets
-          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\0' | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
-          cat SHA256SUMS.txt
 
       - name: Upload Signed Release Assets Bundle
         uses: actions/upload-artifact@v4

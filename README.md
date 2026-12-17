@@ -26,7 +26,7 @@ ModernIME 推荐在下列已支持的系统使用 **签名 APT / DNF 软件源**
 | `modernime-0.2.19-linux-{x86_64,aarch64}.tar.gz` | Linux 便携免编译包 | `x86_64`, `aarch64` | glibc ≥ 2.34, libstdc++ ≥ 3.4.30, Fcitx5 |
 | 源码构建 (`./install.sh`) | 任意 Linux (含 RISC-V 等) | 全架构 | C++20, CMake ≥ 3.24, GCC ≥ 10, Fcitx5-devel |
 
-> 所有 GitHub Releases 二进制资产均附带同名 `.sig` 独立 GPG 签名与 `SHA256SUMS.txt` 校验清单。
+> 所有 GitHub Releases 二进制资产均通过 `SHA256SUMS.txt` 及其独立 GPG 签名 `SHA256SUMS.txt.sig` 校验；APT / DNF / Pacman 软件源配置与签名公钥托管于官方网站软件源目录。
 
 #### 1. Ubuntu / Debian 系统（APT 软件源升级与 `.deb` 包）
 
@@ -41,7 +41,7 @@ curl -fsSL https://sunshine134679.github.io/ModernIME/apt/modernime-archive-keyr
     | sudo tee /usr/share/keyrings/modernime-archive-keyring.gpg >/dev/null
 sudo chmod 0644 /usr/share/keyrings/modernime-archive-keyring.gpg
 
-# 首次安装建议核对公钥指纹（与仓库及 GitHub Release 中的 KEY-FINGERPRINTS.txt 比对）：
+# 首次安装建议核对公钥指纹（与官方网站软件源中的 KEY-FINGERPRINTS.txt 比对）：
 gpg --show-keys --with-fingerprint /usr/share/keyrings/modernime-archive-keyring.gpg
 curl -fsSL https://sunshine134679.github.io/ModernIME/apt/KEY-FINGERPRINTS.txt
 
