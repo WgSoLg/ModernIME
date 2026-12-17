@@ -1159,7 +1159,6 @@ jobs:
           RELEASE_TAG: ${{ needs.resolve-target.outputs.tag }}
           RELEASE_VERSION: ${{ needs.resolve-target.outputs.version }}
           RELEASE_REPO: ${{ github.repository }}
-          SOURCE_SHA: ${{ needs.resolve-target.outputs.source_sha }}
         run: |
           set -euo pipefail
           notes="docs/releases/${RELEASE_TAG}.md"
@@ -1180,30 +1179,30 @@ jobs:
 
           def link(fname, label):
               if (assets_dir / fname).is_file():
-                  return f"[{label}]({base}/{fname})"
+                  return f"[**{label}**]({base}/{fname})"
               return "—"
 
           rows = [
-              ("Ubuntu 24.04 LTS", link(f"modernime_{ver}_amd64_ubuntu24.04.deb", "下载 DEB"), link(f"modernime_{ver}_arm64_ubuntu24.04.deb", "下载 DEB")),
-              ("Debian 13 (Trixie)", link(f"modernime_{ver}_amd64_debian13.deb", "下载 DEB"), link(f"modernime_{ver}_arm64_debian13.deb", "下载 DEB")),
-              ("Debian 12 (Bookworm)", link(f"modernime_{ver}_amd64_debian12.deb", "下载 DEB"), link(f"modernime_{ver}_arm64_debian12.deb", "下载 DEB")),
-              ("Fedora 42", link(f"modernime-{ver}-1.fc42.x86_64.rpm", "下载 RPM"), link(f"modernime-{ver}-1.fc42.aarch64.rpm", "下载 RPM")),
-              ("Fedora 41", link(f"modernime-{ver}-1.fc41.x86_64.rpm", "下载 RPM"), link(f"modernime-{ver}-1.fc41.aarch64.rpm", "下载 RPM")),
-              ("openEuler 24", link(f"modernime-{ver}-1.oe24.x86_64.rpm", "下载 RPM"), link(f"modernime-{ver}-1.oe24.aarch64.rpm", "下载 RPM")),
-              ("Arch Linux / Manjaro", link(f"modernime-{ver}-1-x86_64.pkg.tar.zst", "下载 Arch 包"), "仓库附 `PKGBUILD`" if (assets_dir / f"modernime-{ver}-1-x86_64.pkg.tar.zst").is_file() else "—"),
-              ("其他 Linux（通用便携包）", link(f"modernime-{ver}-linux-x86_64.tar.gz", "下载便携包 (.tar.gz)"), link(f"modernime-{ver}-linux-aarch64.tar.gz", "下载便携包 (.tar.gz)")),
+              ("**Ubuntu 24.04 LTS**", link(f"modernime_{ver}_amd64_ubuntu24.04.deb", "下载 DEB"), link(f"modernime_{ver}_arm64_ubuntu24.04.deb", "下载 DEB")),
+              ("**Debian 13** *(Trixie)*", link(f"modernime_{ver}_amd64_debian13.deb", "下载 DEB"), link(f"modernime_{ver}_arm64_debian13.deb", "下载 DEB")),
+              ("**Debian 12** *(Bookworm)*", link(f"modernime_{ver}_amd64_debian12.deb", "下载 DEB"), link(f"modernime_{ver}_arm64_debian12.deb", "下载 DEB")),
+              ("**Fedora 42**", link(f"modernime-{ver}-1.fc42.x86_64.rpm", "下载 RPM"), link(f"modernime-{ver}-1.fc42.aarch64.rpm", "下载 RPM")),
+              ("**Fedora 41**", link(f"modernime-{ver}-1.fc41.x86_64.rpm", "下载 RPM"), link(f"modernime-{ver}-1.fc41.aarch64.rpm", "下载 RPM")),
+              ("**openEuler 24**", link(f"modernime-{ver}-1.oe24.x86_64.rpm", "下载 RPM"), link(f"modernime-{ver}-1.oe24.aarch64.rpm", "下载 RPM")),
+              ("**Arch Linux / Manjaro**", link(f"modernime-{ver}-1-x86_64.pkg.tar.zst", "下载 Arch 包"), "—"),
+              ("**其他 Linux** *(通用便携版)*", link(f"modernime-{ver}-linux-x86_64.tar.gz", "下载便携包"), link(f"modernime-{ver}-linux-aarch64.tar.gz", "下载便携包")),
           ]
 
           active_rows = [r for r in rows if "](http" in r[1] or "](http" in r[2]]
           if active_rows:
-              print("\n## 快速下载\n")
-              print("推荐使用 [官方网站在线软件源](https://sunshine134679.github.io/ModernIME/download.html) 安装以便自动升级；如需手动下载安装包，请按系统直接点击：\n")
-              print("| 适用系统 | 普通 64 位电脑（Intel / AMD） | ARM 64 位设备 |")
-              print("| --- | --- | --- |")
+              print("\n## 下载安装包\n")
+              print("> 💡 **推荐使用 [ModernIME 官方网站](https://sunshine134679.github.io/ModernIME/download.html)** — 一键配置系统软件源，后续随系统平滑自动升级；也可在下方按系统直接下载安装包：\n")
+              print("| 发行版 | 普通 64 位电脑（Intel / AMD） | ARM 64 位设备 |")
+              print("| :--- | :---: | :---: |")
               for sys_name, x64_col, arm_col in active_rows:
                   print(f"| {sys_name} | {x64_col} | {arm_col} |")
+              print("\n[官方网站](https://sunshine134679.github.io/ModernIME/) · [使用帮助](https://sunshine134679.github.io/ModernIME/help.html) · [问题反馈](https://github.com/sunshine134679/ModernIME/issues)")
           PYEOF
-          printf '\n## 构建源码\n\n所有发行包均来自标签 `%s` 对应的提交 `%s`。\n' "$RELEASE_TAG" "$SOURCE_SHA" >> release-notes.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
