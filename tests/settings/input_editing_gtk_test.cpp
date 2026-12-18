@@ -228,7 +228,7 @@ int main(int argc, char **argv) {
             gtk_adjustment_set_value(adjustment, gtk_adjustment_get_upper(adjustment));
             capture(window, directory / (std::string(theme.key) + "-标点.png"));
         }
-        applySettingsTheme("blue"); gtk_adjustment_set_value(adjustment, 0);
+        applySettingsTheme("pure"); gtk_adjustment_set_value(adjustment, 0);
         capture(window, directory / "应用模式.png");
         click(page.widget(), "input.app"); capture(dialog(), directory / "应用规则.png");
         click(dialog(), "input-rule-add"); capture(dialog(), directory / "添加规则.png");

@@ -57,8 +57,11 @@ CLIENT_KEYS = ("canvas", "ink", "border", "accent")
 
 # 与主映射不同、且是有意为之的两套，必须带理由
 CLIENT_OVERRIDES = {
-    "night": {
-        "border": ("border", "深海夜是暗底，点阵与截图描边取更暗的 border，不用更亮的 controlBorder"),
+    "obsidian": {
+        "border": ("border", "曜石是暗底，点阵与截图描边取更暗的 border，不用更亮的 controlBorder"),
+    },
+    "dusk": {
+        "border": ("border", "暮紫是暗底，点阵与截图描边取更暗的 border，不用更亮的 controlBorder"),
     },
     "contrast": {
         "ink": ("ink", "高对比主题的注释文字取 ink 而非 muted，保持最高对比"),
@@ -174,10 +177,11 @@ def build_candidate_themes(enum_to_key: dict[str, str]) -> dict[str, dict[str, s
         return {k: palette[k] for k in CANDIDATE_KEYS}
 
     themes = {
-        "classic-blue": assemble({}),   # 路径 1
         "light": assemble(light),       # 路径 2
         "dark": assemble(dark),
     }
+    if "classic-blue" in enum_to_key.values():
+        themes["classic-blue"] = assemble({})   # 路径 1
     for enum_name, args in CASE_RE.findall(from_settings):  # 路径 3
         key = enum_to_key.get(enum_name)
         if key is None:

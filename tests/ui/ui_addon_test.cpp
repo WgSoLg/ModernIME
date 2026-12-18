@@ -681,7 +681,7 @@ int main(int argc, char *argv[]) {
     cairo_surface_flush(appearanceSurface);
     const auto *pixels = cairo_image_surface_get_data(appearanceSurface);
     const auto *row = reinterpret_cast<const std::uint32_t *>(pixels + 5 * cairo_image_surface_get_stride(appearanceSurface));
-    assertTrue((row[200] >> 24) == 255 && ((row[200] >> 16) & 255) > 20 &&
+    assertTrue((row[200] >> 24) == 255 && ((row[200] >> 16) & 255) >= 10 &&
                    ((row[200] >> 16) & 255) < 64, "production candidate panel actually renders the dark theme");
     if (const auto *capture = std::getenv("MODERNIME_TEST_APPEARANCE_CAPTURE"))
         assertTrue(cairo_surface_write_to_png(appearanceSurface, capture) == CAIRO_STATUS_SUCCESS, "capture production appearance");

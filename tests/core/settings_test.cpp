@@ -168,6 +168,15 @@ void testClientThemeRoundTrip() {
                "candidate style participates in runtime application identity");
     shaped.candidateStyle = static_cast<modernime::core::CandidateStyle>(99);
     assertTrue(!modernime::core::validateSettings(shaped).valid, "unknown candidate style cannot be saved");
+    {
+        std::ofstream legacyTheme(path);
+        legacyTheme << "appearance.client_theme=lavender\ncandidate.theme=midnight\n";
+    }
+    const auto migrated = modernime::core::SettingsStore::load(path);
+    assertTrue(migrated.diagnostics.empty(), "legacy theme keys migrate silently");
+    assertTrue(migrated.settings.clientTheme == "dusk" &&
+                   migrated.settings.candidateTheme == modernime::core::CandidateTheme::Dark,
+               "legacy lavender/midnight map cleanly onto dusk/dark");
 
     auto systemTheme = modernime::core::defaultSettings();
     systemTheme.clientTheme = "system";

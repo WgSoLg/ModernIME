@@ -22,25 +22,35 @@ struct ClientPalette {
     std::string_view key;
     const char *canvas, *surface, *sidebar, *inset, *control;
     const char *ink, *muted, *border, *controlBorder, *accent, *selectedInk;
+    const char *sidebarInk, *sidebarMuted, *sidebarSearchBg;
+    const char *sidebarSelectedBg, *sidebarSelectedFg, *sidebarSelectedBorder;
     bool dark;
 };
 const ClientPalette &clientPalette(std::string_view key) {
     static constexpr ClientPalette palettes[]{
-        {"blue", "#eef3fa", "#ffffff", "#f8fbff", "#e7eef8", "#ffffff",
-         "#172235", "#596982", "#d4dfee", "#bccce3", "#2563eb", "#ffffff", false},
-        {"jade", "#eaf4ee", "#ffffff", "#f6fcf8", "#e2f0e8", "#ffffff",
-         "#132920", "#4c6a5e", "#cce0d5", "#b1cfc0", "#058257", "#ffffff", false},
-        {"night", "#111318", "#1a1d24", "#151820", "#222630", "#222732",
-         "#f1f3f7", "#95a0b2", "#2c3240", "#3e475b", "#6ea8fe", "#0d1829", true},
-        {"amber", "#f6eee2", "#fffdf9", "#fcf7ef", "#eee4d4", "#fffdf9",
-         "#2d2015", "#745f4a", "#e2d3bd", "#cfbda2", "#c05616", "#ffffff", false},
-        {"rose", "#f9edf2", "#fffcfd", "#fef7fa", "#f3e2e9", "#fffcfd",
-         "#2f1b24", "#7a5a68", "#e8ced9", "#d7b4c3", "#cc336b", "#ffffff", false},
-        {"lavender", "#f0ecfb", "#fdfcff", "#f9f7ff", "#e7e1f7", "#fdfcff",
-         "#1f1933", "#635a80", "#dad1ef", "#c4b7e5", "#6d4aff", "#ffffff", false},
-        {"contrast", "#080a0c", "#14181b", "#0c1013", "#0c1115", "#171d22",
-         "#ffffff", "#e3ebf2", "#a3b1be", "#d0dbe5", "#ffdf70", "#141719", true},
+        {"pure", "#f4f4f5", "#ffffff", "#ffffff", "#efeff1", "#ffffff",
+         "#111113", "#71717a", "#e2e2e6", "#cfcfd6", "#18181b", "#ffffff",
+         "#18181b", "#71717a", "#f2f2f4", "#f2f2f4", "#111113", "#d4d4d8", false},
+        {"jade", "#f4f6f5", "#ffffff", "#11211b", "#ebf0ed", "#ffffff",
+         "#10211a", "#556d62", "#d8e2dd", "#c0d1c9", "#067a52", "#ffffff",
+         "#e8f3ee", "#8ba89c", "#1a3027", "#1d3b30", "#5eead4", "#2d5d4b", false},
+        {"paper", "#f2ece0", "#fbf8f1", "#e9e0cf", "#ede5d5", "#fbf8f1",
+         "#231b14", "#746656", "#dfd3be", "#cbbba0", "#bf4024", "#ffffff",
+         "#261e17", "#796a59", "#dfd4c0", "#fbf8f1", "#b5381c", "#d6c5ae", false},
+        {"obsidian", "#0b0c0f", "#16181f", "#121419", "#1e212b", "#1f222c",
+         "#f3f4f6", "#8c93a4", "#252935", "#383e4f", "#6ba8ff", "#091526",
+         "#e6e8ee", "#7e8494", "#1b1e26", "#1e2430", "#7ab4ff", "#2f3d57", true},
+        {"dusk", "#13111c", "#1f1b2e", "#1a1626", "#272238", "#28233a",
+         "#f4f0fc", "#9f95bc", "#322b48", "#483f66", "#b49aff", "#16102b",
+         "#ede8fa", "#9388b0", "#241f35", "#2b2342", "#c4b0ff", "#4a3d72", true},
+        {"contrast", "#000000", "#121212", "#0a0a0a", "#141414", "#161616",
+         "#ffffff", "#e3ebf2", "#a3b1be", "#d0dbe5", "#ffe066", "#000000",
+         "#ffffff", "#e3ebf2", "#1a1a1a", "#252525", "#ffe066", "#ffe066", true},
     };
+    if (key == "blue") return palettes[0];
+    if (key == "amber" || key == "rose") return palettes[2];
+    if (key == "night") return palettes[3];
+    if (key == "lavender") return palettes[4];
     for (const auto &palette : palettes) if (palette.key == key) return palette;
     return palettes[0];
 }
@@ -797,6 +807,8 @@ std::string_view settingsStyles() {
         @define-color theme_selected_bg_color #1262ff;
         @define-color theme_selected_fg_color #ffffff;
         @define-color modernime_sidebar_color #ffffff;
+        @define-color modernime_sidebar_search_bg #f2f2f4;
+        @define-color modernime_sidebar_border alpha(@borders, 0.55);
         @define-color modernime_sidebar_ink #262b32;
         @define-color modernime_sidebar_selected_bg @modernime_accent_surface;
         @define-color modernime_sidebar_selected_fg @modernime_nav_fg_color;
@@ -830,7 +842,7 @@ std::string_view settingsStyles() {
         }
 
         .modernime-sidebar {
-            border: 1px solid alpha(@borders, 0.55);
+            border: 1px solid @modernime_sidebar_border;
             border-radius: 14px;
             margin: 12px 0 12px 12px;
             background-color: @modernime_sidebar_color;
@@ -857,19 +869,24 @@ std::string_view settingsStyles() {
         .modernime-settings entry.modernime-search-box {
             border-radius: 8px;
             background-image: none;
-            background-color: @modernime_inset_color;
+            background-color: @modernime_sidebar_search_bg;
             border: 1px solid transparent;
             box-shadow: none;
-            color: @theme_fg_color;
+            color: @modernime_sidebar_ink;
             padding: 5px 10px;
             margin-bottom: 6px;
             font-size: 13px;
         }
-        .modernime-settings entry.modernime-search-box:hover { border-color: @borders; }
+        .modernime-settings entry.modernime-search-box image {
+            color: @modernime_sidebar_muted;
+        }
+        .modernime-settings entry.modernime-search-box:hover {
+            border-color: alpha(@modernime_sidebar_muted, 0.45);
+        }
         .modernime-settings entry.modernime-search-box:focus {
-            background-color: @theme_base_color;
-            color: @theme_fg_color;
-            border-color: @theme_selected_bg_color;
+            background-color: @modernime_sidebar_search_bg;
+            color: @modernime_sidebar_ink;
+            border-color: @modernime_sidebar_selected_fg;
         }
         .modernime-settings entry.modernime-card-search {
             border-radius: 8px;
@@ -903,13 +920,13 @@ std::string_view settingsStyles() {
         }
 
         .modernime-settings .modernime-nav-button:hover {
-            background-color: alpha(@modernime_sidebar_ink, 0.05);
+            background-color: alpha(@modernime_sidebar_ink, 0.06);
             border-color: transparent;
             box-shadow: none;
         }
 
         .modernime-settings .modernime-nav-button:active {
-            background-color: @modernime_pressed_color;
+            background-color: alpha(@modernime_sidebar_ink, 0.11);
             box-shadow: none;
         }
 
@@ -2311,7 +2328,7 @@ std::string_view settingsStyles() {
 
 std::string_view resolveClientTheme(std::string_view theme) {
     if (theme == "system") {
-        return detectSystemDarkTheme() ? "night" : "blue";
+        return detectSystemDarkTheme() ? "obsidian" : "pure";
     }
     return clientPalette(theme).key;
 }
@@ -2320,20 +2337,20 @@ bool isDarkClientTheme(std::string_view theme) {
     return clientPalette(resolveClientTheme(theme)).dark;
 }
 
-void installSettingsStyles() { applySettingsTheme("blue"); }
+void installSettingsStyles() { applySettingsTheme("pure"); }
 
 std::array<GdkRGBA, 3> settingsThemeColors(std::string_view theme) {
     if (theme == "system") {
         std::array<GdkRGBA, 3> colors{};
-        gdk_rgba_parse(&colors[0], "#eef3fa");
-        gdk_rgba_parse(&colors[1], "#1a1d24");
-        gdk_rgba_parse(&colors[2], "#2563eb");
+        gdk_rgba_parse(&colors[0], "#f4f4f5");
+        gdk_rgba_parse(&colors[1], "#121419");
+        gdk_rgba_parse(&colors[2], "#18181b");
         return colors;
     }
     const auto &palette = clientPalette(theme);
     std::array<GdkRGBA, 3> colors{};
-    gdk_rgba_parse(&colors[0], palette.canvas);
-    gdk_rgba_parse(&colors[1], palette.ink);
+    gdk_rgba_parse(&colors[0], palette.sidebar);
+    gdk_rgba_parse(&colors[1], palette.canvas);
     gdk_rgba_parse(&colors[2], palette.accent);
     return colors;
 }
@@ -2392,8 +2409,11 @@ void applySettingsTheme(std::string_view theme) {
     define("modernime_control_border", palette.controlBorder);
     define("modernime_control_surface", palette.control);
     define("modernime_sidebar_color", palette.sidebar);
-    define("modernime_sidebar_ink", palette.ink);
-    define("modernime_sidebar_muted", palette.muted);
+    define("modernime_sidebar_ink", palette.sidebarInk);
+    define("modernime_sidebar_muted", palette.sidebarMuted);
+    define("modernime_sidebar_search_bg", palette.sidebarSearchBg);
+    define("modernime_sidebar_border",
+           resolved == "jade" ? "alpha(#000000, 0.25)" : "alpha(@borders, 0.55)");
     define("modernime_inset_color", palette.inset);
     define("modernime_accent_surface", "mix(@theme_base_color, @theme_selected_bg_color, 0.09)");
     define("modernime_hover_color", "mix(@modernime_control_surface, @theme_selected_bg_color, 0.045)");
@@ -2409,12 +2429,19 @@ void applySettingsTheme(std::string_view theme) {
     define("modernime_focus_hint_border", "alpha(@theme_selected_bg_color, 0.55)");
     define("modernime_nav_fg_color", palette.dark
         ? "mix(@theme_selected_bg_color, @theme_fg_color, 0.55)" : "@theme_selected_bg_color");
-    define("modernime_sidebar_selected_bg", "mix(@theme_base_color, @theme_selected_bg_color, 0.11)");
-    define("modernime_sidebar_selected_fg", "@modernime_nav_fg_color");
-    define("modernime_sidebar_selected_border", "@modernime_nav_border_color");
+    define("modernime_sidebar_selected_bg", palette.sidebarSelectedBg);
+    define("modernime_sidebar_selected_fg", palette.sidebarSelectedFg);
+    define("modernime_sidebar_selected_border", palette.sidebarSelectedBorder);
     define("success_color", "#147452");
     define("warning_color", "#805800");
     define("error_color", "#b83042");
+    if (resolved == "pure") {
+        define("modernime_accent_surface", "#f1f1f4");
+        define("modernime_hover_color", "#f7f7f8");
+        define("modernime_pressed_color", "#e4e4e7");
+        define("modernime_accent_hover", "#2c2c33");
+        define("modernime_accent_pressed", "#3f3f46");
+    }
     if (palette.dark) {
         define("modernime_shadow", "#070e19");
         define("modernime_switch_thumb", "#edf3fb");

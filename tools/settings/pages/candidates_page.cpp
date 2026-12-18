@@ -34,16 +34,10 @@ void setTarget(GtkWidget *widget, std::string_view target) {
 
 core::CandidateTheme matchedCandidateThemeForClient(std::string_view clientTheme) {
     const auto resolved = resolveClientTheme(clientTheme);
-    if (resolved == "blue") {
-        return clientTheme == "system" ? core::CandidateTheme::Light : core::CandidateTheme::ClassicBlue;
-    }
     if (resolved == "jade") return core::CandidateTheme::Jade;
-    if (resolved == "night") {
-        return clientTheme == "system" ? core::CandidateTheme::Dark : core::CandidateTheme::Midnight;
-    }
-    if (resolved == "amber") return core::CandidateTheme::Amber;
-    if (resolved == "rose") return core::CandidateTheme::Rose;
-    if (resolved == "lavender") return core::CandidateTheme::Lavender;
+    if (resolved == "paper") return core::CandidateTheme::Paper;
+    if (resolved == "obsidian") return core::CandidateTheme::Dark;
+    if (resolved == "dusk") return core::CandidateTheme::Dusk;
     if (resolved == "contrast") return core::CandidateTheme::HighContrast;
     return core::CandidateTheme::Light;
 }
@@ -533,7 +527,7 @@ private:
         gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(candidateThemeGrid), GTK_SELECTION_NONE);
         gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(candidateThemeGrid), TRUE);
         gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(candidateThemeGrid), 3);
-        gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(candidateThemeGrid), 5);
+        gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(candidateThemeGrid), 3);
         gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(candidateThemeGrid), 8);
         gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(candidateThemeGrid), 8);
         setAccessibleWidgetText(candidateThemeGrid, "候选栏配色", "点击色卡直接切换候选栏配色，立即预览");

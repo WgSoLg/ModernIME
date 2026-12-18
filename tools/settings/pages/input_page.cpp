@@ -55,10 +55,10 @@ struct OnboardingThemeChoice final {
 };
 
 constexpr std::array<OnboardingThemeChoice, 4> kOnboardingThemes{{
-    {core::CandidateTheme::Light, "浅色"},
-    {core::CandidateTheme::Dark, "深色"},
-    {core::CandidateTheme::ClassicBlue, "经典蓝"},
-    {core::CandidateTheme::Jade, "青竹绿"},
+    {core::CandidateTheme::Light, "极简白"},
+    {core::CandidateTheme::Dark, "曜石"},
+    {core::CandidateTheme::Jade, "墨玉"},
+    {core::CandidateTheme::Paper, "宣纸"},
 }};
 
 } // namespace

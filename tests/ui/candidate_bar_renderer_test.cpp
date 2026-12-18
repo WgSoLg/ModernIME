@@ -69,8 +69,8 @@ int main() {
                    style.candidateText.size == 19.0 &&
                    style.preeditText.size == 20.0,
                "reference typography follows the design proportions");
-    assertTrue(style.selected.red == 0.07 && style.selected.green == 0.40 &&
-                   style.selected.blue == 0.93,
+    assertTrue(style.selected.red == 0.094 && style.selected.green == 0.094 &&
+                   style.selected.blue == 0.106,
                "selected color matches the design");
     modernime::ui::CandidateBarRenderer::render(surface, layout, style);
 

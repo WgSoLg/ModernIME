@@ -501,6 +501,18 @@ SettingsLoadResult SettingsStore::load(const std::filesystem::path &path) {
                 if (std::any_of(kClientThemes.begin(), kClientThemes.end(), [&](const auto &option) { return option.key == value; })) {
                     result.settings.clientTheme = value;
                     parsed = true;
+                } else if (value == "blue") {
+                    result.settings.clientTheme = "pure";
+                    parsed = true;
+                } else if (value == "amber" || value == "rose") {
+                    result.settings.clientTheme = "paper";
+                    parsed = true;
+                } else if (value == "night") {
+                    result.settings.clientTheme = "obsidian";
+                    parsed = true;
+                } else if (value == "lavender") {
+                    result.settings.clientTheme = "dusk";
+                    parsed = true;
                 }
             } else if (key == "appearance.sync_candidate_theme") {
                 parsed = parseBoolean(value, result.settings.syncCandidateTheme);
@@ -545,6 +557,21 @@ SettingsLoadResult SettingsStore::load(const std::filesystem::path &path) {
                 for (const auto &option : kCandidateThemes) if (option.key == value) {
                     result.settings.candidateTheme = option.value;
                     parsed = true;
+                }
+                if (!parsed) {
+                    if (value == "classic-blue") {
+                        result.settings.candidateTheme = CandidateTheme::Light;
+                        parsed = true;
+                    } else if (value == "amber" || value == "rose") {
+                        result.settings.candidateTheme = CandidateTheme::Paper;
+                        parsed = true;
+                    } else if (value == "midnight") {
+                        result.settings.candidateTheme = CandidateTheme::Dark;
+                        parsed = true;
+                    } else if (value == "lavender") {
+                        result.settings.candidateTheme = CandidateTheme::Dusk;
+                        parsed = true;
+                    }
                 }
             } else if (key == "candidate.shape") {
                 for (const auto &option : kCandidateShapes) if (option.key == value) {

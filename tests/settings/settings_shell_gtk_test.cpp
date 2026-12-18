@@ -710,9 +710,9 @@ int main(int argc, char **argv) {
         assert(pageSize != nullptr && GTK_IS_MENU_BUTTON(pageSize));
         assert(preview != nullptr && GTK_IS_DRAWING_AREA(preview));
         auto *example = findTarget(window, "candidate-preview-example");
-        auto *roseTile = findTarget(window, "candidate-theme-rose");
+        auto *paperTile = findTarget(window, "candidate-theme-paper");
         auto *syncTheme = findTarget(window, "sync-candidate-theme");
-        assert(example != nullptr && roseTile != nullptr && syncTheme != nullptr);
+        assert(example != nullptr && paperTile != nullptr && syncTheme != nullptr);
         const int originalSize = modernime::settings::settingsChoiceActive(pageSize);
         const int originalFont = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(candidateFont));
         const bool originalNumbers = gtk_switch_get_active(GTK_SWITCH(numbers));
@@ -751,8 +751,8 @@ int main(int argc, char **argv) {
         gtk_switch_set_active(GTK_SWITCH(numbers), originalNumbers);
 
         // Select through the swatch grid and sync toggle, then restore.
-        gtk_button_clicked(GTK_BUTTON(roseTile));
-        assert(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(roseTile)));
+        gtk_button_clicked(GTK_BUTTON(paperTile));
+        assert(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(paperTile)));
         gtk_switch_set_active(GTK_SWITCH(syncTheme), TRUE);
         assert(waitUntil([&] {
             const auto loaded = modernime::core::SettingsStore::load(paths.settingsFile);

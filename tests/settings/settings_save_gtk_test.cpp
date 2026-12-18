@@ -180,13 +180,13 @@ int main(int argc, char **argv) {
         };
         auto *font = targetWidget("candidate-font-family");
         auto *themeDark = targetWidget("candidate-theme-dark");
-        auto *themeRose = targetWidget("candidate-theme-rose");
+        auto *themePaper = targetWidget("candidate-theme-paper");
         auto *spacing = targetWidget("candidate-spacing");
         auto *spacingCompact = targetWidget("candidate-spacing-compact");
         auto *clientTheme = targetWidget("client-theme");
         auto *shape = targetWidget("candidate-shape");
         auto *shapeCapsule = targetWidget("candidate-shape-capsule");
-        assert(font && themeDark && themeRose && spacing && spacingCompact &&
+        assert(font && themeDark && themePaper && spacing && spacingCompact &&
                clientTheme && shape && shapeCapsule);
         const auto beforeAppearance = currentSettingsHash(paths.settingsFile);
         auto *description = pango_font_description_from_string("DejaVu Sans 20");
@@ -195,11 +195,11 @@ int main(int argc, char **argv) {
         g_signal_emit_by_name(font, "font-set");
         gtk_button_clicked(GTK_BUTTON(themeDark));
         gtk_button_clicked(GTK_BUTTON(spacingCompact));
-        modernime::settings::setSettingsChoiceActive(clientTheme, 2);
-        const auto afterNight = waitForAutoSave(paths.settingsFile, beforeAppearance, window);
+        modernime::settings::setSettingsChoiceActive(clientTheme, 3);
+        const auto afterObsidian = waitForAutoSave(paths.settingsFile, beforeAppearance, window);
         const auto saved = modernime::core::SettingsStore::load(paths.settingsFile);
         assert(saved.isSuccess());
-        assert(saved.settings.clientTheme == "night");
+        assert(saved.settings.clientTheme == "obsidian");
         assert(saved.settings.candidateFontFamily == "DejaVu Sans");
         assert(saved.settings.candidateTheme == modernime::core::CandidateTheme::Dark);
         assert(saved.settings.candidateSpacing == modernime::core::CandidateSpacing::Compact);
@@ -207,22 +207,22 @@ int main(int argc, char **argv) {
         for (const auto &option : modernime::core::kFuzzyPinyinOptions)
             assert(!(saved.settings.fuzzyPinyin.*option.member));
         // Select a swatch through the actual color swatch tile.
-        gtk_button_clicked(GTK_BUTTON(themeRose));
+        gtk_button_clicked(GTK_BUTTON(themePaper));
         gtk_button_clicked(GTK_BUTTON(shapeCapsule));
-        modernime::settings::setSettingsChoiceActive(clientTheme, 4);
-        const auto afterRose = waitForAutoSave(paths.settingsFile, afterNight, window);
+        modernime::settings::setSettingsChoiceActive(clientTheme, 2);
+        const auto afterPaper = waitForAutoSave(paths.settingsFile, afterObsidian, window);
         const auto preset = modernime::core::SettingsStore::load(paths.settingsFile);
-        assert(preset.isSuccess() && preset.settings.clientTheme == "rose");
-        assert(preset.settings.candidateTheme == modernime::core::CandidateTheme::Rose);
+        assert(preset.isSuccess() && preset.settings.clientTheme == "paper");
+        assert(preset.settings.candidateTheme == modernime::core::CandidateTheme::Paper);
         assert(preset.settings.candidateShape == modernime::core::CandidateShape::Capsule);
 
         // Selecting system client theme persists cleanly as "system".
-        modernime::settings::setSettingsChoiceActive(clientTheme, 7);
-        waitForAutoSave(paths.settingsFile, afterRose, window);
+        modernime::settings::setSettingsChoiceActive(clientTheme, 6);
+        waitForAutoSave(paths.settingsFile, afterPaper, window);
         assert(modernime::core::SettingsStore::load(paths.settingsFile).settings.clientTheme == "system");
-        modernime::settings::setSettingsChoiceActive(clientTheme, 4);
+        modernime::settings::setSettingsChoiceActive(clientTheme, 2);
         waitUntil([&] {
-            return modernime::core::SettingsStore::load(paths.settingsFile).settings.clientTheme == "rose";
+            return modernime::core::SettingsStore::load(paths.settingsFile).settings.clientTheme == "paper";
         });
 
         // Exercise the real native chooser: Chinese coverage filtering, the

@@ -152,7 +152,7 @@ int main(int argc, char **argv) {
             assert(!error);
             g_object_unref(pixbuf);
         };
-        record("blue");
+        record("pure");
         shell.show(settings::SettingsPageId::Candidates, "candidate-style");
         frames(60);
         pointerClick(find(window, "candidate-style-textured"));
@@ -166,7 +166,7 @@ int main(int argc, char **argv) {
         assert(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(theme)));
         frames(160);
         auto *popover = GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(theme)));
-        auto *jadeOption = find(popover, "青竹绿");
+        auto *jadeOption = find(popover, "墨玉");
         assert(GTK_IS_RADIO_BUTTON(jadeOption));
         pointerClick(jadeOption);
         assert(!gtk_widget_get_visible(popover));
@@ -205,7 +205,7 @@ int main(int argc, char **argv) {
         }
         selectCandidateTheme(0);
         frames(230);
-        record("深海夜界面-浅色候选栏");
+        record("宣纸界面-极简白候选栏");
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(backdropLight), TRUE);
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(backdropDark), TRUE);
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(backdropAuto), TRUE);
@@ -225,9 +225,9 @@ int main(int argc, char **argv) {
         assert(!revealing());
         assert(gtk_widget_get_opacity(popover) == 1.0);
         gtk_popover_popdown(GTK_POPOVER(popover));
-        settings::setSettingsChoiceActive(theme, 6);
-        assert(!revealing());
         settings::setSettingsChoiceActive(theme, 5);
+        assert(!revealing());
+        settings::setSettingsChoiceActive(theme, 4);
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(shapeSquare), TRUE);
         assert(!revealing());
         frames(30);
@@ -250,7 +250,7 @@ int main(int argc, char **argv) {
             }
             const auto loaded = core::SettingsStore::load(paths.settingsFile);
             return loaded.isSuccess() &&
-                   loaded.settings.clientTheme == "lavender" &&
+                   loaded.settings.clientTheme == "dusk" &&
                    loaded.settings.candidateTheme == core::CandidateTheme::Light &&
                    loaded.settings.candidateStyle == core::CandidateStyle::Textured;
         }));

@@ -91,11 +91,11 @@ RenderStyle RenderStyle::reference() {
     RenderStyle style;
     style.shadow = {0.10, 0.14, 0.20, 0.09};
     style.panel = {1.0, 1.0, 1.0, 0.99};
-    style.border = {0.86, 0.89, 0.93, 0.75};
-    style.selected = {0.07, 0.40, 0.93, 1.0};
-    style.text = {0.05, 0.09, 0.15, 1.0};
+    style.border = {0.89, 0.89, 0.91, 1.0};
+    style.selected = {0.094, 0.094, 0.106, 1.0};
+    style.text = {0.067, 0.067, 0.075, 1.0};
     style.selectedText = {1.0, 1.0, 1.0, 1.0};
-    style.preedit = {0.27, 0.32, 0.40, 1.0};
+    style.preedit = {0.44, 0.44, 0.48, 1.0};
     style.panelRadius = 10.0;
     style.selectedRadius = 7.0;
     style.shadowRadius = 6.0;
@@ -106,12 +106,12 @@ RenderStyle RenderStyle::reference() {
     style.candidateNumberText = {"Noto Sans CJK SC", 16.0, 400};
     style.candidateText = {"Noto Sans CJK SC", 19.0, 400};
     style.annotationText = {"Noto Sans CJK SC", 14.0, 400};
-    style.annotation = {0.42, 0.47, 0.55, 1.0};
-    style.selectedAnnotation = {0.90, 0.94, 1.0, 0.90};
+    style.annotation = {0.44, 0.44, 0.48, 1.0};
+    style.selectedAnnotation = {0.86, 0.86, 0.88, 0.92};
     style.clipboardText = {"Noto Sans CJK SC", 20.0, 400};
     style.clipboardSubmitIconText = {"Noto Sans CJK SC", 18.0, 400};
-    style.clipboardSeparator = {0.90, 0.92, 0.95, 1.0};
-    style.clipboardSubmitBackground = {0.04, 0.32, 0.82, 1.0};
+    style.clipboardSeparator = {0.91, 0.91, 0.93, 1.0};
+    style.clipboardSubmitBackground = {0.15, 0.15, 0.17, 1.0};
     style.clipboardPanelRadius = 14.0;
     style.clipboardSelectedRadius = 8.0;
     style.clipboardSubmitRadius = 7.0;
@@ -137,28 +137,27 @@ RenderStyle RenderStyle::fromSettings(const core::ModernIMESettings &settings) {
     style.annotationText.size = std::max(10, settings.candidateFontSize - 6);
     style.clipboardText.size = settings.candidateFontSize;
     style.clipboardSubmitIconText.size = std::max(12, settings.candidateFontSize - 2);
-    if (settings.candidateTheme != core::CandidateTheme::ClassicBlue)
-        style.shadow = {0.0, 0.0, 0.0, 0.10};
+    style.shadow = {0.0, 0.0, 0.0, 0.10};
     if (settings.candidateTheme == core::CandidateTheme::Dark) {
-        style.panel = {0.10, 0.11, 0.13, 1.0};
-        style.border = {0.23, 0.25, 0.29, 1.0};
-        style.selected = {0.92, 0.93, 0.95, 1.0};
-        style.text = {0.95, 0.96, 0.97, 1.0};
-        style.selectedText = {0.09, 0.10, 0.12, 1.0};
-        style.preedit = style.annotation = {0.64, 0.67, 0.72, 1.0};
-        style.selectedAnnotation = {0.26, 0.28, 0.32, 1.0};
-        style.clipboardSeparator = {0.20, 0.22, 0.26, 1.0};
-        style.clipboardSubmitBackground = {0.82, 0.84, 0.88, 1.0};
+        style.panel = {0.067, 0.075, 0.094, 1.0};
+        style.border = {0.15, 0.165, 0.21, 1.0};
+        style.selected = {0.933, 0.941, 0.961, 1.0};
+        style.text = {0.953, 0.957, 0.965, 1.0};
+        style.selectedText = {0.055, 0.063, 0.082, 1.0};
+        style.preedit = style.annotation = {0.55, 0.57, 0.63, 1.0};
+        style.selectedAnnotation = {0.24, 0.26, 0.31, 1.0};
+        style.clipboardSeparator = {0.14, 0.15, 0.19, 1.0};
+        style.clipboardSubmitBackground = {0.84, 0.86, 0.90, 1.0};
     } else if (settings.candidateTheme == core::CandidateTheme::Light) {
         style.panel = {1.0, 1.0, 1.0, 0.99};
-        style.border = {0.86, 0.86, 0.86, 1.0};
-        style.selected = {0.17, 0.17, 0.17, 1.0};
-        style.text = {0.13, 0.13, 0.13, 1.0};
+        style.border = {0.89, 0.89, 0.91, 1.0};
+        style.selected = {0.094, 0.094, 0.106, 1.0};
+        style.text = {0.067, 0.067, 0.075, 1.0};
         style.selectedText = {1.0, 1.0, 1.0, 1.0};
-        style.preedit = style.annotation = {0.43, 0.43, 0.43, 1.0};
-        style.selectedAnnotation = {0.85, 0.85, 0.85, 1.0};
-        style.clipboardSeparator = {0.90, 0.90, 0.90, 1.0};
-        style.clipboardSubmitBackground = {0.29, 0.29, 0.29, 1.0};
+        style.preedit = style.annotation = {0.44, 0.44, 0.48, 1.0};
+        style.selectedAnnotation = {0.86, 0.86, 0.88, 1.0};
+        style.clipboardSeparator = {0.91, 0.91, 0.93, 1.0};
+        style.clipboardSubmitBackground = {0.15, 0.15, 0.17, 1.0};
     }
     const auto color = [](unsigned int hex) -> Color {
         return {((hex >> 16) & 255) / 255.0, ((hex >> 8) & 255) / 255.0,
@@ -175,11 +174,9 @@ RenderStyle RenderStyle::fromSettings(const core::ModernIMESettings &settings) {
         style.clipboardSubmitBackground = style.selected;
     };
     switch (settings.candidateTheme) {
-    case core::CandidateTheme::Jade: palette(0xfafdfb, 0x132920, 0x047857, 0xffffff, 0x4c6a5e, 0xd0e2d8); break;
-    case core::CandidateTheme::Amber: palette(0xfffdfa, 0x2d2015, 0xb45309, 0xffffff, 0x745f4a, 0xe4d5bf); break;
-    case core::CandidateTheme::Rose: palette(0xfffbfc, 0x2f1b24, 0xbe185d, 0xffffff, 0x7a5a68, 0xe8d0da); break;
-    case core::CandidateTheme::Lavender: palette(0xfcfbff, 0x1f1933, 0x6338f5, 0xffffff, 0x635a80, 0xdcd3f0); break;
-    case core::CandidateTheme::Midnight: palette(0x141720, 0xf0f4fb, 0x78b0ff, 0x0d1829, 0x9aa6ba, 0x333c4f); break;
+    case core::CandidateTheme::Jade: palette(0xffffff, 0x10211a, 0x067a52, 0xffffff, 0x556d62, 0xd3e1db); break;
+    case core::CandidateTheme::Paper: palette(0xfbf8f1, 0x231b14, 0xbf4024, 0xffffff, 0x746656, 0xe2d6c2); break;
+    case core::CandidateTheme::Dusk: palette(0x171424, 0xf4f0fc, 0xb49aff, 0x16102b, 0x9f95bc, 0x332c4a); break;
     case core::CandidateTheme::HighContrast: palette(0x090909, 0xffffff, 0xffe066, 0x111111, 0xd8d8d8, 0xeeeeee); break;
     default: break;
     }
