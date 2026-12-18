@@ -196,6 +196,7 @@ public:
 
         auto *searchBar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         searchEntry = gtk_search_entry_new();
+        addStyleClass(searchEntry, "modernime-card-search");
         gtk_entry_set_placeholder_text(GTK_ENTRY(searchEntry), "搜索历史与收藏");
         gtk_entry_set_max_length(GTK_ENTRY(searchEntry), 128);
         gtk_widget_set_hexpand(searchEntry, TRUE);

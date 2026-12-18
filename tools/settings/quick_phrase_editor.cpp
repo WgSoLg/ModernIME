@@ -60,6 +60,7 @@ public:
         gtk_widget_set_tooltip_text(title, "默认按 Super+; 后输入缩写；需启用 Fcitx5 快速输入插件。");
         auto *searchRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
         search = gtk_search_entry_new();
+        gtk_style_context_add_class(gtk_widget_get_style_context(search), "modernime-card-search");
         target(search, "quick-phrase-search");
         gtk_entry_set_placeholder_text(GTK_ENTRY(search), "搜索缩写或固定文本");
         setAccessibleWidgetText(search, "搜索快捷短语", "按缩写或固定文本筛选，忽略英文大小写");
@@ -98,6 +99,7 @@ public:
             gtk_tree_view_append_column(GTK_TREE_VIEW(list), viewColumn);
         }
         auto *scroll = gtk_scrolled_window_new(nullptr, nullptr);
+        gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(scroll), GTK_SHADOW_NONE);
         gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
         gtk_widget_set_size_request(scroll, -1, 180);
         gtk_container_add(GTK_CONTAINER(scroll), list);
@@ -558,6 +560,7 @@ public:
             gtk_tree_view_append_column(GTK_TREE_VIEW(view), viewColumn);
         }
         auto *scroll = gtk_scrolled_window_new(nullptr, nullptr);
+        gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(scroll), GTK_SHADOW_NONE);
         gtk_container_add(GTK_CONTAINER(scroll), view);
         gtk_box_pack_start(GTK_BOX(area), scroll, TRUE, TRUE, 0);
         gtk_widget_show_all(dialog);

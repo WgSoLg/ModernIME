@@ -82,6 +82,7 @@ public:
 
         auto *searchRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         search = gtk_search_entry_new();
+        gtk_style_context_add_class(gtk_widget_get_style_context(search), "modernime-card-search");
         target(search, "learning-record-search");
         gtk_entry_set_placeholder_text(GTK_ENTRY(search), "搜索词语或拼音");
         setAccessibleWidgetText(search, "搜索学习记录", "按词语或拼音搜索学习记录");

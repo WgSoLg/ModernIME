@@ -342,7 +342,6 @@ private:
         buildCheckSection();
         auto *details = createSectionCard("", "");
         addStyleClass(details, "modernime-update-details");
-        gtk_box_set_spacing(GTK_BOX(details), 6);
         gtk_box_pack_start(GTK_BOX(page), details, FALSE, FALSE, 0);
         buildVersionSection(details);
         buildReleaseNotesSection(details);
@@ -416,28 +415,8 @@ private:
         addRow(0, "可用版本", "未检查", &candidateVersionLabel);
         addRow(1, "安装方式", "尚未检查", &channelLabel);
 
-        sourceJumpButton = gtk_button_new();
-        addStyleClass(sourceJumpButton, "modernime-source-link");
-        auto *linkContent = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-        gtk_box_pack_start(GTK_BOX(linkContent), gtk_label_new("软件源与安装说明"), FALSE, FALSE, 0);
-        auto *external = gtk_drawing_area_new();
-        gtk_widget_set_size_request(external, 16, 16);
-        gtk_widget_set_valign(external, GTK_ALIGN_CENTER);
-        g_signal_connect(external, "draw", G_CALLBACK(+[](GtkWidget *widget, cairo_t *cr, gpointer) -> gboolean {
-            GdkRGBA color{};
-            gtk_style_context_get_color(gtk_widget_get_style_context(widget), gtk_widget_get_state_flags(widget), &color);
-            gdk_cairo_set_source_rgba(cr, &color);
-            cairo_set_line_width(cr, 1.5);
-            cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-            cairo_move_to(cr, 6, 3); cairo_line_to(cr, 2, 3); cairo_line_to(cr, 2, 14);
-            cairo_line_to(cr, 13, 14); cairo_line_to(cr, 13, 10);
-            cairo_move_to(cr, 7, 9); cairo_line_to(cr, 14, 2);
-            cairo_move_to(cr, 8, 2); cairo_line_to(cr, 14, 2); cairo_line_to(cr, 14, 8);
-            cairo_stroke(cr);
-            return FALSE;
-        }), nullptr);
-        gtk_box_pack_start(GTK_BOX(linkContent), external, FALSE, FALSE, 0);
-        gtk_container_add(GTK_CONTAINER(sourceJumpButton), linkContent);
+        sourceJumpButton = gtk_button_new_with_label("软件源与安装说明");
+        addStyleClass(sourceJumpButton, "modernime-subpage-btn");
         setTarget(sourceJumpButton, "updates-source-jump");
         setAccessibleWidgetText(sourceJumpButton, "软件源与安装说明", "在默认浏览器中查看软件源与安装说明");
         gtk_widget_set_tooltip_text(sourceJumpButton, "在默认浏览器中打开官方软件源页面");
@@ -487,9 +466,6 @@ private:
         checkButton = gtk_button_new_with_label("检查更新");
         addStyleClass(checkButton, "modernime-check-button");
         addStyleClass(checkButton, kSettingsPrimaryButtonClass);
-        gtk_button_set_image(GTK_BUTTON(checkButton),
-                             gtk_image_new_from_icon_name("view-refresh-symbolic", GTK_ICON_SIZE_BUTTON));
-        gtk_button_set_always_show_image(GTK_BUTTON(checkButton), TRUE);
         gtk_widget_set_valign(checkButton, GTK_ALIGN_CENTER);
         setTarget(checkButton, "updates-check");
         setAccessibleWidgetText(checkButton, "检查更新", "在线查询 ModernIME 官方最新版本，无需管理员授权");
@@ -538,13 +514,10 @@ private:
                                        "updates-release-details", &releaseDetails);
         addStyleClass(section, "modernime-release-content");
         gtk_box_set_spacing(GTK_BOX(section), 0);
-        gtk_box_pack_start(GTK_BOX(section), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 0);
 
         notesStateBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-        gtk_widget_set_margin_start(notesStateBox, 12);
-        gtk_widget_set_margin_end(notesStateBox, 12);
-        gtk_widget_set_margin_top(notesStateBox, 14);
-        gtk_widget_set_margin_bottom(notesStateBox, 14);
+        gtk_widget_set_margin_top(notesStateBox, 6);
+        gtk_widget_set_margin_bottom(notesStateBox, 10);
         gtk_widget_set_no_show_all(notesStateBox, TRUE);
         notesStateSpinner = gtk_spinner_new();
         gtk_widget_set_size_request(notesStateSpinner, 16, 16);
@@ -577,10 +550,8 @@ private:
         setAccessibleWidgetText(notesScroll, "更新说明阅读区域", "长正文可在此区域滚动查看");
         auto *body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         addStyleClass(body, "modernime-release-notes-body");
-        gtk_widget_set_margin_start(body, 12);
-        gtk_widget_set_margin_end(body, 12);
-        gtk_widget_set_margin_top(body, 14);
-        gtk_widget_set_margin_bottom(body, 14);
+        gtk_widget_set_margin_top(body, 4);
+        gtk_widget_set_margin_bottom(body, 12);
         gtk_box_pack_start(GTK_BOX(body), changelogLabel, FALSE, FALSE, 0);
         gtk_container_add(GTK_CONTAINER(notesScroll), body);
         auto *viewport = gtk_bin_get_child(GTK_BIN(notesScroll));
@@ -596,10 +567,8 @@ private:
         gtk_box_pack_start(GTK_BOX(notesFooter), footerLine, FALSE, FALSE, 0);
         gtk_widget_show(footerLine);
         auto *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        gtk_widget_set_margin_start(actions, 12);
-        gtk_widget_set_margin_end(actions, 12);
-        gtk_widget_set_margin_top(actions, 8);
-        gtk_widget_set_margin_bottom(actions, 8);
+        gtk_widget_set_margin_top(actions, 10);
+        gtk_widget_set_margin_bottom(actions, 4);
         gtk_box_pack_start(GTK_BOX(notesFooter), actions, FALSE, FALSE, 0);
         gtk_widget_show(actions);
         notesHintLabel = wrappedLabel("");
@@ -879,10 +848,8 @@ private:
         else gtk_label_set_text(GTK_LABEL(checkDetailsLabel), result.message.c_str());
     }
 
-    void setPrimaryAction(const char *label, const char *icon, const char *description) {
+    void setPrimaryAction(const char *label, const char *, const char *description) {
         gtk_button_set_label(GTK_BUTTON(checkButton), label);
-        gtk_image_set_from_icon_name(GTK_IMAGE(gtk_button_get_image(GTK_BUTTON(checkButton))),
-                                     icon, GTK_ICON_SIZE_BUTTON);
         setAccessibleWidgetText(checkButton, label, description);
         gtk_widget_set_tooltip_text(checkButton, description);
     }

@@ -82,11 +82,13 @@ public:
         control = gtk_switch_new(); target(control, "script-traditional");
         gtk_widget_set_valign(control, GTK_ALIGN_CENTER);
         auto *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        retry = gtk_button_new_from_icon_name("view-refresh-symbolic", GTK_ICON_SIZE_BUTTON);
-        gtk_style_context_add_class(gtk_widget_get_style_context(retry), "modernime-header-action");
+        retry = gtk_button_new_with_label("重试");
+        gtk_style_context_add_class(gtk_widget_get_style_context(retry), "modernime-subpage-btn");
         target(retry, "script-refresh");
         setAccessibleWidgetText(retry, "重新查询简繁状态", "读取 Fcitx 当前简繁状态和快捷键");
-        gtk_widget_set_tooltip_text(retry, "重新查询状态");
+        gtk_widget_set_tooltip_text(retry, "重新查询简繁转换状态");
+        gtk_widget_set_no_show_all(retry, TRUE);
+        gtk_widget_hide(retry);
         gtk_box_pack_start(GTK_BOX(actions), retry, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(actions), control, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(root), createSettingRow("繁体输出", "由 Fcitx 转换候选栏与上屏文字。", actions), FALSE, FALSE, 0);
@@ -193,6 +195,7 @@ public:
         if (known) traditional = work.traditional;
         gtk_switch_set_active(GTK_SWITCH(control), traditional); updating = false;
         gtk_widget_set_sensitive(control, known); gtk_widget_set_sensitive(retry, TRUE); gtk_widget_set_sensitive(configure, TRUE);
+        gtk_widget_set_visible(retry, !work.error.empty());
         gtk_widget_set_visible(configure, !work.error.empty()); gtk_widget_set_visible(details, !work.error.empty());
         gtk_widget_set_visible(shortcut, FALSE);
         gtk_widget_set_visible(status, !work.error.empty());

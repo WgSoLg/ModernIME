@@ -304,7 +304,8 @@ private:
 
         auto *details = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         addStyleClass(details, "modernime-details");
-        gtk_widget_set_margin_top(details, 8);
+        addStyleClass(details, "modernime-details-separated");
+        gtk_widget_set_margin_top(details, 14);
         detailsToggle = gtk_toggle_button_new();
         gtk_widget_set_focus_on_click(detailsToggle, FALSE);
         addStyleClass(detailsToggle, "modernime-details-button");

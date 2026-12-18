@@ -299,7 +299,6 @@ public:
                 (*static_cast<SharedLifetime *>(p))->withOwner([](Impl &owner) {
                     const bool onMain = owner.visibleView("dictionary");
                     if (owner.backBar) gtk_widget_set_visible(owner.backBar, !onMain);
-                    if (owner.dictionaryToolbar) gtk_widget_set_visible(owner.dictionaryToolbar, onMain);
                     if (owner.visibleView("quick-phrases")) owner.quickPhrases->refresh();
                     if (owner.visibleView("dictionary-packs")) owner.dictionaryPacks->refresh();
                     if (owner.learningPage && gtk_stack_get_visible_child(GTK_STACK(owner.views)) == owner.learningPage && owner.refreshLearning) owner.refreshLearning();
@@ -316,6 +315,7 @@ public:
 
         auto *searchRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         dictionarySearch = gtk_search_entry_new();
+        addStyleClass(dictionarySearch, "modernime-card-search");
         gtk_entry_set_placeholder_text(GTK_ENTRY(dictionarySearch),
                                        "输入拼音或词条关键词");
         gtk_widget_set_hexpand(dictionarySearch, TRUE);
@@ -327,7 +327,7 @@ public:
         gtk_box_pack_start(GTK_BOX(searchRow), dictionarySearch, TRUE, TRUE, 0);
         dictionaryToolbar = searchRow;
         addStyleClass(searchRow, "modernime-content-toolbar");
-        gtk_box_pack_start(GTK_BOX(fixedTools), searchRow, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(section), searchRow, FALSE, FALSE, 0);
 
         dictionaryCount = gtk_label_new("正在读取用户词典…");
         addStyleClass(dictionaryCount, "modernime-description");
@@ -359,6 +359,7 @@ public:
                                         viewColumn);
         }
         auto *scrolled = gtk_scrolled_window_new(nullptr, nullptr);
+        gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(scrolled), GTK_SHADOW_NONE);
         gtk_widget_set_vexpand(scrolled, TRUE);
         gtk_widget_set_size_request(scrolled, -1, 180);
         gtk_container_add(GTK_CONTAINER(scrolled), dictionaryView);
@@ -383,6 +384,8 @@ public:
         gtk_widget_set_halign(dictionaryState, GTK_ALIGN_START);
         gtk_label_set_line_wrap(GTK_LABEL(dictionaryState), TRUE);
         gtk_widget_set_margin_top(dictionaryState, 6);
+        gtk_widget_set_no_show_all(dictionaryState, TRUE);
+        gtk_widget_hide(dictionaryState);
         gtk_box_pack_start(GTK_BOX(section), dictionaryState, FALSE, FALSE, 0);
         auto *selection =
             gtk_tree_view_get_selection(GTK_TREE_VIEW(dictionaryView));
@@ -426,7 +429,6 @@ public:
         gtk_widget_set_no_show_all(learningLink, TRUE);
         gtk_box_pack_start(GTK_BOX(searchRow), actions, FALSE, FALSE, 0);
         gtk_widget_show_all(searchRow);
-        gtk_widget_set_no_show_all(searchRow, TRUE);
 
         g_signal_connect(learningLink, "clicked", G_CALLBACK(+[](GtkButton *, gpointer data) {
             auto &owner = *static_cast<Impl *>(data);
@@ -477,9 +479,11 @@ public:
             gtk_stack_set_visible_child_name(GTK_STACK(static_cast<Impl *>(p)->views), "dictionary-packs");
         }), this);
 
-        setSettingsFocusChain(page, {backButton, dictionarySearch, addButton, importButton, exportButton, views});
+        setSettingsFocusChain(page, {backButton, views});
         setSettingsFocusChain(
-            dictionaryContent, {dictionaryView, editButton, deleteButton, learningLink, openPhrases, openLearning, openPacks});
+            dictionaryContent, {dictionarySearch, addButton, importButton, exportButton,
+                                dictionaryView, editButton, deleteButton, learningLink,
+                                openPhrases, openLearning, openPacks});
     }
 
     struct LoadTaskData {
