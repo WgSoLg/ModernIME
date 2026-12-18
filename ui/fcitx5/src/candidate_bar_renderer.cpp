@@ -140,15 +140,15 @@ RenderStyle RenderStyle::fromSettings(const core::ModernIMESettings &settings) {
     if (settings.candidateTheme != core::CandidateTheme::ClassicBlue)
         style.shadow = {0.0, 0.0, 0.0, 0.10};
     if (settings.candidateTheme == core::CandidateTheme::Dark) {
-        style.panel = {0.12, 0.13, 0.14, 1.0};
-        style.border = {0.29, 0.30, 0.31, 1.0};
-        style.selected = {0.88, 0.89, 0.90, 1.0};
-        style.text = {0.94, 0.95, 0.96, 1.0};
-        style.selectedText = {0.10, 0.11, 0.12, 1.0};
-        style.preedit = style.annotation = {0.68, 0.69, 0.70, 1.0};
-        style.selectedAnnotation = {0.28, 0.29, 0.30, 1.0};
-        style.clipboardSeparator = {0.25, 0.26, 0.27, 1.0};
-        style.clipboardSubmitBackground = {0.77, 0.78, 0.79, 1.0};
+        style.panel = {0.10, 0.11, 0.13, 1.0};
+        style.border = {0.23, 0.25, 0.29, 1.0};
+        style.selected = {0.92, 0.93, 0.95, 1.0};
+        style.text = {0.95, 0.96, 0.97, 1.0};
+        style.selectedText = {0.09, 0.10, 0.12, 1.0};
+        style.preedit = style.annotation = {0.64, 0.67, 0.72, 1.0};
+        style.selectedAnnotation = {0.26, 0.28, 0.32, 1.0};
+        style.clipboardSeparator = {0.20, 0.22, 0.26, 1.0};
+        style.clipboardSubmitBackground = {0.82, 0.84, 0.88, 1.0};
     } else if (settings.candidateTheme == core::CandidateTheme::Light) {
         style.panel = {1.0, 1.0, 1.0, 0.99};
         style.border = {0.86, 0.86, 0.86, 1.0};
@@ -175,11 +175,11 @@ RenderStyle RenderStyle::fromSettings(const core::ModernIMESettings &settings) {
         style.clipboardSubmitBackground = style.selected;
     };
     switch (settings.candidateTheme) {
-    case core::CandidateTheme::Jade: palette(0xf2faf6, 0x163c31, 0x087f63, 0xffffff, 0x527469, 0xc2ddcf); break;
-    case core::CandidateTheme::Amber: palette(0xfff8ed, 0x3c2b1b, 0xa65f16, 0xffffff, 0x7c654d, 0xe4cdaa); break;
-    case core::CandidateTheme::Rose: palette(0xfff4f7, 0x452634, 0xa83d63, 0xffffff, 0x81586b, 0xe7c4d0); break;
-    case core::CandidateTheme::Lavender: palette(0xf7f3ff, 0x33284b, 0x7052ad, 0xffffff, 0x706080, 0xd9ccec); break;
-    case core::CandidateTheme::Midnight: palette(0x182536, 0xedf4ff, 0x89b9ff, 0x142339, 0xb0c1d8, 0x405570); break;
+    case core::CandidateTheme::Jade: palette(0xfafdfb, 0x132920, 0x047857, 0xffffff, 0x4c6a5e, 0xd0e2d8); break;
+    case core::CandidateTheme::Amber: palette(0xfffdfa, 0x2d2015, 0xb45309, 0xffffff, 0x745f4a, 0xe4d5bf); break;
+    case core::CandidateTheme::Rose: palette(0xfffbfc, 0x2f1b24, 0xbe185d, 0xffffff, 0x7a5a68, 0xe8d0da); break;
+    case core::CandidateTheme::Lavender: palette(0xfcfbff, 0x1f1933, 0x6338f5, 0xffffff, 0x635a80, 0xdcd3f0); break;
+    case core::CandidateTheme::Midnight: palette(0x141720, 0xf0f4fb, 0x78b0ff, 0x0d1829, 0x9aa6ba, 0x333c4f); break;
     case core::CandidateTheme::HighContrast: palette(0x090909, 0xffffff, 0xffe066, 0x111111, 0xd8d8d8, 0xeeeeee); break;
     default: break;
     }

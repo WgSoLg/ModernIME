@@ -26,18 +26,18 @@ struct ClientPalette {
 };
 const ClientPalette &clientPalette(std::string_view key) {
     static constexpr ClientPalette palettes[]{
-        {"blue", "#f5f6f7", "#ffffff", "#edf0f4", "#f0f2f5", "#ffffff",
-         "#262b32", "#6b727d", "#dfe2e7", "#c8cdd5", "#3869d4", "#ffffff", false},
-        {"jade", "#f5f6f5", "#ffffff", "#edf1ef", "#f0f3f1", "#ffffff",
-         "#282e2b", "#69726d", "#dee3e0", "#c6cec9", "#347b65", "#ffffff", false},
-        {"night", "#151f2c", "#212e3e", "#192635", "#192534", "#29394c",
-         "#e8eef7", "#abbcd0", "#394b60", "#586e88", "#8bb5ed", "#142940", true},
-        {"amber", "#f6f5f3", "#ffffff", "#f1eee8", "#f3f1ed", "#ffffff",
-         "#302c28", "#746e66", "#e3e0da", "#cec8bf", "#966033", "#ffffff", false},
-        {"rose", "#f6f5f5", "#ffffff", "#f2edef", "#f3f0f1", "#ffffff",
-         "#30292d", "#756b70", "#e5dfe2", "#d0c6cb", "#a04d70", "#ffffff", false},
-        {"lavender", "#f6f6f7", "#ffffff", "#efedf3", "#f2f1f5", "#ffffff",
-         "#2b2930", "#706c78", "#e1dfe6", "#cbc7d3", "#765b9f", "#ffffff", false},
+        {"blue", "#eef3fa", "#ffffff", "#f8fbff", "#e7eef8", "#ffffff",
+         "#172235", "#596982", "#d4dfee", "#bccce3", "#2563eb", "#ffffff", false},
+        {"jade", "#eaf4ee", "#ffffff", "#f6fcf8", "#e2f0e8", "#ffffff",
+         "#132920", "#4c6a5e", "#cce0d5", "#b1cfc0", "#058257", "#ffffff", false},
+        {"night", "#111318", "#1a1d24", "#151820", "#222630", "#222732",
+         "#f1f3f7", "#95a0b2", "#2c3240", "#3e475b", "#6ea8fe", "#0d1829", true},
+        {"amber", "#f6eee2", "#fffdf9", "#fcf7ef", "#eee4d4", "#fffdf9",
+         "#2d2015", "#745f4a", "#e2d3bd", "#cfbda2", "#c05616", "#ffffff", false},
+        {"rose", "#f9edf2", "#fffcfd", "#fef7fa", "#f3e2e9", "#fffcfd",
+         "#2f1b24", "#7a5a68", "#e8ced9", "#d7b4c3", "#cc336b", "#ffffff", false},
+        {"lavender", "#f0ecfb", "#fdfcff", "#f9f7ff", "#e7e1f7", "#fdfcff",
+         "#1f1933", "#635a80", "#dad1ef", "#c4b7e5", "#6d4aff", "#ffffff", false},
         {"contrast", "#080a0c", "#14181b", "#0c1013", "#0c1115", "#171d22",
          "#ffffff", "#e3ebf2", "#a3b1be", "#d0dbe5", "#ffdf70", "#141719", true},
     };
@@ -2325,14 +2325,14 @@ void installSettingsStyles() { applySettingsTheme("blue"); }
 std::array<GdkRGBA, 3> settingsThemeColors(std::string_view theme) {
     if (theme == "system") {
         std::array<GdkRGBA, 3> colors{};
-        gdk_rgba_parse(&colors[0], "#f5f6f7");
-        gdk_rgba_parse(&colors[1], "#212e3e");
-        gdk_rgba_parse(&colors[2], "#3869d4");
+        gdk_rgba_parse(&colors[0], "#eef3fa");
+        gdk_rgba_parse(&colors[1], "#1a1d24");
+        gdk_rgba_parse(&colors[2], "#2563eb");
         return colors;
     }
     const auto &palette = clientPalette(theme);
     std::array<GdkRGBA, 3> colors{};
-    gdk_rgba_parse(&colors[0], palette.surface);
+    gdk_rgba_parse(&colors[0], palette.canvas);
     gdk_rgba_parse(&colors[1], palette.ink);
     gdk_rgba_parse(&colors[2], palette.accent);
     return colors;
@@ -2391,7 +2391,7 @@ void applySettingsTheme(std::string_view theme) {
     define("theme_selected_fg_color", palette.selectedInk);
     define("modernime_control_border", palette.controlBorder);
     define("modernime_control_surface", palette.control);
-    define("modernime_sidebar_color", palette.surface);
+    define("modernime_sidebar_color", palette.sidebar);
     define("modernime_sidebar_ink", palette.ink);
     define("modernime_sidebar_muted", palette.muted);
     define("modernime_inset_color", palette.inset);
