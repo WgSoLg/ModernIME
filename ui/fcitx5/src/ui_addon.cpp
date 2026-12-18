@@ -38,6 +38,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -227,6 +228,7 @@ struct ModernIMEUserInterface::Impl final {
                     }
                     return G_SOURCE_REMOVE;
                 }, this, nullptr);
+            syncGlibSources();
         }
     }
     WindowAnchor windowAnchor;
@@ -238,13 +240,19 @@ struct ModernIMEUserInterface::Impl final {
     bool suspended = false;
     bool wayland = false;
     std::unique_ptr<fcitx::EventSourceTime> gtkEventSource;
+    std::vector<std::unique_ptr<fcitx::EventSourceIO>> gtkIoSources;
+    std::map<int, fcitx::IOEventFlags> registeredGlibFds;
+    std::vector<GPollFD> glibPollFds;
+    bool syncingGlib = false;
+    bool glibFallbackPoll = false;
     // 测量缓存：textWidth 在每次按键的布局/分页路径上对全部候选反复调用，
     // 原实现每次都新建再销毁 PangoLayout 和字体描述，并重复测量相同文本。
-    // 复用单个布局对象 + 按样式缓存字体描述 + 按文本缓存测量结果。
+    // 复用单个布局对象 + 按样式缓存字体描述 + 按正文/序号分别缓存测量结果。
     mutable PangoLayout *sharedTextLayout = nullptr;
     mutable std::unordered_map<std::string, PangoFontDescription *>
         sharedFontCache;
     mutable std::unordered_map<std::string, double> sharedWidthCache;
+    mutable std::unordered_map<std::string, double> sharedPrefixWidthCache;
     // AppIndicator 的 set_label/set_title 每次调用都会触发 DBus 属性通知，
     // 值未变化时跳过，避免每键一次 DBus 往返。
     std::string lastIndicatorLabel;
@@ -302,6 +310,7 @@ struct ModernIMEUserInterface::Impl final {
                 for (auto &[key, font] : sharedFontCache) pango_font_description_free(font);
                 sharedFontCache.clear();
                 sharedWidthCache.clear();
+                sharedPrefixWidthCache.clear();
                 lastWindowWidth = -1;
                 lastWindowHeight = -1;
                 invalidateFrame();
@@ -371,6 +380,106 @@ struct ModernIMEUserInterface::Impl final {
         while (iterations-- > 0 && g_main_context_iteration(nullptr, FALSE)) {}
         if (auto *disp = gdk_display_get_default()) {
             gdk_display_flush(disp);
+        }
+        syncGlibSources();
+    }
+
+    static fcitx::IOEventFlags glibEventsToFcitx(gushort events) noexcept {
+        fcitx::IOEventFlags flags;
+        if ((events & G_IO_IN) != 0) flags |= fcitx::IOEventFlag::In;
+        if ((events & G_IO_OUT) != 0) flags |= fcitx::IOEventFlag::Out;
+        if ((events & G_IO_ERR) != 0) flags |= fcitx::IOEventFlag::Err;
+        if ((events & G_IO_HUP) != 0) flags |= fcitx::IOEventFlag::Hup;
+        return flags;
+    }
+
+    void syncGlibSources() {
+        if (instance == nullptr || !gtkAvailable || wayland || syncingGlib) {
+            return;
+        }
+        syncingGlib = true;
+        struct SyncGuard {
+            bool &flag;
+            ~SyncGuard() { flag = false; }
+        } guard{syncingGlib};
+
+        GMainContext *ctx = g_main_context_default();
+        if (!g_main_context_acquire(ctx)) {
+            if (gtkEventSource) {
+                gtkEventSource->setNextInterval(8000);
+                gtkEventSource->setTime(fcitx::now(CLOCK_MONOTONIC) + 8000);
+                gtkEventSource->setEnabled(true);
+            }
+            return;
+        }
+        gint maxPriority = 0;
+        g_main_context_prepare(ctx, &maxPriority);
+        if (glibPollFds.empty()) {
+            glibPollFds.resize(16);
+        }
+        gint timeoutMs = -1;
+        gint nFds = 0;
+        for (;;) {
+            nFds = g_main_context_query(
+                ctx, maxPriority, &timeoutMs,
+                glibPollFds.data(), static_cast<gint>(glibPollFds.size()));
+            if (nFds <= static_cast<gint>(glibPollFds.size())) {
+                break;
+            }
+            glibPollFds.resize(static_cast<std::size_t>(nFds));
+        }
+        for (gint i = 0; i < nFds; ++i) {
+            glibPollFds[static_cast<std::size_t>(i)].revents = 0;
+        }
+        g_main_context_check(ctx, maxPriority, glibPollFds.data(), nFds);
+        g_main_context_release(ctx);
+
+        std::map<int, fcitx::IOEventFlags> desiredFds;
+        for (gint i = 0; i < nFds; ++i) {
+            const auto &pfd = glibPollFds[static_cast<std::size_t>(i)];
+            if (pfd.fd < 0) continue;
+            desiredFds[pfd.fd] |= glibEventsToFcitx(pfd.events);
+        }
+        if (desiredFds != registeredGlibFds) {
+            gtkIoSources.clear();
+            registeredGlibFds.clear();
+            glibFallbackPoll = false;
+            auto &loop = instance->eventLoop();
+            for (const auto &[fd, flags] : desiredFds) {
+                try {
+                    auto source = loop.addIOEvent(
+                        fd, flags,
+                        [this](fcitx::EventSourceIO *, int, fcitx::IOEventFlags) {
+                            pumpPendingGtkEvents();
+                            return true;
+                        });
+                    if (source) {
+                        gtkIoSources.push_back(std::move(source));
+                        registeredGlibFds.emplace(fd, flags);
+                    } else {
+                        glibFallbackPoll = true;
+                    }
+                } catch (...) {
+                    glibFallbackPoll = true;
+                }
+            }
+        }
+        if (gtkEventSource) {
+            if (glibFallbackPoll) {
+                const bool typing = window != nullptr && gtk_widget_get_visible(window);
+                const std::uint64_t intervalUs = typing ? 8000ULL : 50000ULL;
+                gtkEventSource->setNextInterval(intervalUs);
+                gtkEventSource->setTime(fcitx::now(CLOCK_MONOTONIC) + intervalUs);
+                gtkEventSource->setEnabled(true);
+            } else if (timeoutMs >= 0) {
+                const std::uint64_t delayUs =
+                    static_cast<std::uint64_t>(std::max(1, timeoutMs)) * 1000ULL;
+                gtkEventSource->setNextInterval(delayUs);
+                gtkEventSource->setTime(fcitx::now(CLOCK_MONOTONIC) + delayUs);
+                gtkEventSource->setEnabled(true);
+            } else {
+                gtkEventSource->setEnabled(false);
+            }
         }
     }
 
@@ -526,31 +635,54 @@ struct ModernIMEUserInterface::Impl final {
     }
 
     double textWidth(std::string_view value) const {
-        // 按完整文本缓存测量结果：同一次组合里布局与分页会反复测量
-        // 相同候选，缓存命中时完全跳过 Pango。缓存超限时整体清空，
-        // 防止长会话下无限增长（候选串空间有限，通常远达不到上限）。
-        const std::string cacheKey(value);
-        if (const auto found = sharedWidthCache.find(cacheKey);
-            found != sharedWidthCache.end()) {
-            return found->second;
-        }
-        double width = 0.0;
+        // 拆解序号与正文缓存：同词换不同编号位置时仍可命中正文缓存，
+        // 只对 "1.".."10." 少数前缀单独缓存，大幅提高跨翻页/重排命中率。
         const std::size_t prefixLen = candidateNumberPrefixLength(value);
         if (prefixLen == 0) {
-            width = textWidth(value, style.candidateText);
-        } else {
-            const double gap = prefixLen < value.size() ? style.candidateIndexGap : 0.0;
-            width = textWidth(value.substr(0, prefixLen),
-                              style.candidateNumberText) +
-                    gap +
-                    textWidth(value.substr(prefixLen),
-                              style.candidateText);
+            const std::string cacheKey(value);
+            if (const auto found = sharedWidthCache.find(cacheKey);
+                found != sharedWidthCache.end()) {
+                return found->second;
+            }
+            const double width = textWidth(value, style.candidateText);
+            if (sharedWidthCache.size() >= 4096) {
+                sharedWidthCache.clear();
+            }
+            sharedWidthCache.emplace(cacheKey, width);
+            return width;
         }
-        if (sharedWidthCache.size() >= 4096) {
-            sharedWidthCache.clear();
+        const std::string_view prefixView = value.substr(0, prefixLen);
+        const std::string_view bodyView = value.substr(prefixLen);
+        double prefixWidth = 0.0;
+        {
+            const std::string prefixKey(prefixView);
+            if (const auto found = sharedPrefixWidthCache.find(prefixKey);
+                found != sharedPrefixWidthCache.end()) {
+                prefixWidth = found->second;
+            } else {
+                prefixWidth = textWidth(prefixView, style.candidateNumberText);
+                if (sharedPrefixWidthCache.size() >= 64) {
+                    sharedPrefixWidthCache.clear();
+                }
+                sharedPrefixWidthCache.emplace(prefixKey, prefixWidth);
+            }
         }
-        sharedWidthCache.emplace(cacheKey, width);
-        return width;
+        double bodyWidth = 0.0;
+        if (!bodyView.empty()) {
+            const std::string bodyKey(bodyView);
+            if (const auto found = sharedWidthCache.find(bodyKey);
+                found != sharedWidthCache.end()) {
+                bodyWidth = found->second;
+            } else {
+                bodyWidth = textWidth(bodyView, style.candidateText);
+                if (sharedWidthCache.size() >= 4096) {
+                    sharedWidthCache.clear();
+                }
+                sharedWidthCache.emplace(bodyKey, bodyWidth);
+            }
+        }
+        const double gap = !bodyView.empty() ? style.candidateIndexGap : 0.0;
+        return prefixWidth + gap + bodyWidth;
     }
 
     GDBusConnection *sessionBus = nullptr;
@@ -748,7 +880,7 @@ core::CandidatePage pageFromInputPanel(
                                : variableCandidates->pageBegin();
     for (int index = 0; index < candidates->size(); ++index) {
         const auto globalIndex = pageBegin + static_cast<std::size_t>(index);
-        page.items.push_back(allItems
+        page.items.push_back((allItems != nullptr && globalIndex < allItems->size())
             ? (*allItems)[globalIndex]
             : projectCandidateItem(candidates->candidate(index), globalIndex,
                                    instance, context));
@@ -927,19 +1059,13 @@ ModernIMEUserInterface::ModernIMEUserInterface(fcitx::Instance *instance)
                 }
             }));
         impl_->gtkEventSource = instance->eventLoop().addTimeEvent(
-            CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + 30000, 30000,
-            [this](fcitx::EventSourceTime *source, uint64_t) {
-                int iterations = 16;
-                while (iterations-- > 0 && g_main_context_iteration(nullptr, FALSE)) {}
-                // 候选窗可见（正在打字）时用 8ms 快泵，及时处理 X 的异步
-                // 回包（expose/configure 等）；空闲时退到 50ms 慢泵保底
-                // 处理托盘菜单等零星 GTK 事件，避免高频空转。
-                const bool typing = impl_->window != nullptr &&
-                                    gtk_widget_get_visible(impl_->window);
-                source->setNextInterval(typing ? 8000 : 50000);
-                source->setEnabled(true);
+            CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + 50000, 50000,
+            [this](fcitx::EventSourceTime *, uint64_t) {
+                impl_->pumpPendingGtkEvents();
                 return true;
             });
+        impl_->gtkEventSource->setEnabled(false);
+        impl_->syncGlibSources();
     }
 }
 
@@ -957,6 +1083,8 @@ ModernIMEUserInterface::~ModernIMEUserInterface() {
     }
     impl_->invalidateFrame();
     impl_->contextWatchers.clear();
+    impl_->gtkIoSources.clear();
+    impl_->registeredGlibFds.clear();
     impl_->gtkEventSource.reset();
     if (impl_->sharedTextLayout != nullptr) {
         g_object_unref(impl_->sharedTextLayout);
@@ -1063,17 +1191,35 @@ void ModernIMEUserInterface::update(fcitx::UserInterfaceComponent component,
                 variableCandidates != nullptr) {
                 const auto *bulk = list->toBulk();
                 const auto total = bulk == nullptr ? 0 : bulk->totalSize();
-                allItems.reserve(static_cast<std::size_t>(std::max(0, total)));
-                for (int index = 0; index < total; ++index) {
-                    const auto &cand = bulk->candidateFromAll(index);
-                    allItems.push_back(
-                        projectCandidateItem(cand, static_cast<std::size_t>(index),
-                                             impl_->instance, inputContext));
+                if (total <= 24) {
+                    allItems.reserve(static_cast<std::size_t>(std::max(0, total)));
+                    for (int index = 0; index < total; ++index) {
+                        const auto &cand = bulk->candidateFromAll(index);
+                        allItems.push_back(
+                            projectCandidateItem(cand, static_cast<std::size_t>(index),
+                                                 impl_->instance, inputContext));
+                    }
+                    projectedAllItems = true;
+                    variableCandidates->setPageBoundaries(
+                        CandidatePagination::partition(allItems, impl_->metrics,
+                                                       textWidth));
+                } else {
+                    const auto targetCursor = static_cast<std::size_t>(
+                        std::max(0, variableCandidates->globalCursorIndex()));
+                    auto boundaries = CandidatePagination::partitionLazy(
+                        static_cast<std::size_t>(total),
+                        targetCursor,
+                        impl_->metrics,
+                        [&](std::size_t index) {
+                            const auto &cand = bulk->candidateFromAll(static_cast<int>(index));
+                            return projectCandidateItem(cand, index,
+                                                        impl_->instance, inputContext);
+                        },
+                        textWidth,
+                        &allItems);
+                    projectedAllItems = true;
+                    variableCandidates->setPageBoundaries(std::move(boundaries));
                 }
-                projectedAllItems = true;
-                variableCandidates->setPageBoundaries(
-                    CandidatePagination::partition(allItems, impl_->metrics,
-                                                   textWidth));
             }
         }
         // Reuse the exact projection that determined physical page boundaries
@@ -1103,10 +1249,6 @@ void ModernIMEUserInterface::update(fcitx::UserInterfaceComponent component,
         gtk_widget_queue_draw(impl_->drawingArea);
         if (!impl_->suspended) {
             gtk_widget_show_all(impl_->window);
-            if (impl_->gtkEventSource) {
-                impl_->gtkEventSource->setNextInterval(8000);
-                impl_->gtkEventSource->setEnabled(true);
-            }
         }
         impl_->pumpPendingGtkEvents();
         return;

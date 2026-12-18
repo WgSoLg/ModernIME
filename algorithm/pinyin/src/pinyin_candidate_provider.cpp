@@ -244,13 +244,6 @@ std::string toChineseStandardNumber(std::string_view numStr) {
 std::vector<std::string> generateMacroCandidates(std::string_view rawInput,
                                                  std::string_view canonicalInput = {},
                                                  bool shuangpin = false) {
-    std::time_t t = std::time(nullptr);
-    std::tm tm{};
-#if defined(_WIN32)
-    localtime_s(&tm, &t);
-#else
-    localtime_r(&t, &tm);
-#endif
     std::vector<std::string> results;
 
     // v-mode financial & numeral converter
@@ -281,28 +274,39 @@ std::vector<std::string> generateMacroCandidates(std::string_view rawInput,
 
     std::string_view lookupKey = canonicalInput.empty() ? rawInput : canonicalInput;
 
-    if (lookupKey == "rq" || rawInput == "rq") {
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "%d年%d月%d日", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
-        results.push_back(buf);
-        std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
-        results.push_back(buf);
-    } else if (lookupKey == "sj" || rawInput == "sj") {
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "%02d:%02d", tm.tm_hour, tm.tm_min);
-        results.push_back(buf);
-        std::snprintf(buf, sizeof(buf), "%02d:%02d:%02d", tm.tm_hour, tm.tm_min, tm.tm_sec);
-        results.push_back(buf);
-    } else if (lookupKey == "xq" || rawInput == "xq") {
-        static const char *const kWeekdays[] = {
-            "星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"
-        };
-        static const char *const kZhou[] = {
-            "周日", "周一", "周二", "周三", "周四", "周五", "周六"
-        };
-        if (tm.tm_wday >= 0 && tm.tm_wday <= 6) {
-            results.push_back(kWeekdays[tm.tm_wday]);
-            results.push_back(kZhou[tm.tm_wday]);
+    if (lookupKey == "rq" || rawInput == "rq" ||
+        lookupKey == "sj" || rawInput == "sj" ||
+        lookupKey == "xq" || rawInput == "xq") {
+        std::time_t t = std::time(nullptr);
+        std::tm tm{};
+#if defined(_WIN32)
+        localtime_s(&tm, &t);
+#else
+        localtime_r(&t, &tm);
+#endif
+        if (lookupKey == "rq" || rawInput == "rq") {
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "%d年%d月%d日", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+            results.push_back(buf);
+            std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+            results.push_back(buf);
+        } else if (lookupKey == "sj" || rawInput == "sj") {
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "%02d:%02d", tm.tm_hour, tm.tm_min);
+            results.push_back(buf);
+            std::snprintf(buf, sizeof(buf), "%02d:%02d:%02d", tm.tm_hour, tm.tm_min, tm.tm_sec);
+            results.push_back(buf);
+        } else {
+            static const char *const kWeekdays[] = {
+                "星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"
+            };
+            static const char *const kZhou[] = {
+                "周日", "周一", "周二", "周三", "周四", "周五", "周六"
+            };
+            if (tm.tm_wday >= 0 && tm.tm_wday <= 6) {
+                results.push_back(kWeekdays[tm.tm_wday]);
+                results.push_back(kZhou[tm.tm_wday]);
+            }
         }
     }
 
@@ -1725,7 +1729,8 @@ private:
                 *context,
                 (learning && contextLearningEnabled_) ? contextBefore_
                                                       : std::string_view{},
-                learning.get(), requestNowMs, shared_->contextLanguageModel);
+                learning.get(), requestNowMs, shared_->contextLanguageModel,
+                &contextPrefixCache_);
         const auto result = buildCandidatePipeline(
             *context, *ime().dict(), learning.get(), requestNowMs,
             contextBefore_, contextAfter_, previousOrder, typoContext.get(), &recentChoices_,
@@ -1888,25 +1893,12 @@ private:
         }
 
         const auto lexicalWordCheck = [this](std::string_view text, std::string_view pinyin) {
-            try {
-                std::string cleanPinyin(pinyin);
-                while (!cleanPinyin.empty() && cleanPinyin.back() == '\'') {
-                    cleanPinyin.pop_back();
-                }
-                if (cleanPinyin.empty()) return false;
-                const auto encoded = libime::PinyinEncoder::encodeFullPinyin(cleanPinyin);
-                bool matched = false;
-                ime().dict()->matchWords(encoded.data(), encoded.size(), [&](std::string_view, std::string_view hanzi, float) {
-                    if (hanzi == text) {
-                        matched = true;
-                        return false;
-                    }
-                    return true;
-                });
-                return matched;
-            } catch (const std::exception &) {
-                return false;
+            std::string_view cleanPinyin = pinyin;
+            while (!cleanPinyin.empty() && cleanPinyin.back() == '\'') {
+                cleanPinyin.remove_suffix(1);
             }
+            if (cleanPinyin.empty() || ime().dict() == nullptr) return false;
+            return isDictionaryLexicalPhrase(*ime().dict(), cleanPinyin, text);
         };
 
         const bool hasUppercase = std::any_of(rawInput.begin(), rawInput.end(), [](unsigned char ch) {
@@ -2073,87 +2065,101 @@ private:
         // 在该字后内联标注正确读音（渲染为 卡qiǎ住）。词表离线经 Unihan
         // 逐字校验；简拼、错位拼、正确读音输入一律不提示；标注只属展示层，
         // 不改身份、排序与消费范围。
-        {
-            // 持有拷贝而非 string_view：segmented 是临时串，视图会悬垂。
-            std::vector<std::string> rawSyllables;
-            {
-                const auto segmented =
-                    core::PinyinMatchPolicy::segmentPinyin(rawInput);
-                for (std::size_t start = 0; start < segmented.size();) {
-                    const auto sep = segmented.find('\'', start);
-                    const auto stop = sep == std::string::npos ? segmented.size() : sep;
-                    if (stop > start) {
-                        rawSyllables.emplace_back(segmented.substr(start, stop - start));
-                    }
-                    if (sep == std::string::npos) break;
-                    start = sep + 1;
-                }
-            }
-            bool rawIsFullPinyin = !useShuangpin && !rawSyllables.empty();
-            for (const auto &syllable : rawSyllables) {
-                if (!core::PinyinMatchPolicy::isStandardSyllable(syllable)) {
-                    rawIsFullPinyin = false;
+        if (!useShuangpin) {
+            bool anyTopHasReadingHint = false;
+            for (std::size_t i = 0; i < page_.items.size() && i < 3; ++i) {
+                const auto &item = page_.items[i];
+                if (item.isLexical &&
+                    item.source != core::CandidateSource::Raw &&
+                    item.source != core::CandidateSource::Command &&
+                    item.source != core::CandidateSource::EnglishDefinition &&
+                    core::readingHintFor(item.text) != nullptr) {
+                    anyTopHasReadingHint = true;
                     break;
                 }
             }
-            std::size_t hinted = 0;
-            for (std::size_t i = 0; i < page_.items.size() && i < 3 && hinted < 2; ++i) {
-                auto &item = page_.items[i];
-                if (!rawIsFullPinyin || !item.isLexical ||
-                    item.source == core::CandidateSource::Raw ||
-                    item.source == core::CandidateSource::Command ||
-                    item.source == core::CandidateSource::EnglishDefinition) {
-                    continue;
-                }
-                const auto *hint = core::readingHintFor(item.text);
-                if (hint == nullptr) {
-                    continue;
-                }
-                std::size_t charCount = 0;
-                for (const char c : item.text) {
-                    if ((static_cast<unsigned char>(c) & 0xC0) != 0x80) ++charCount;
-                }
-                if (charCount == 0 || rawSyllables.size() != charCount ||
-                    hint->afterCharIndex >= charCount) {
-                    continue; // 输入音节与整词字数不对应（简拼/部分消费）
-                }
-                std::vector<std::string_view> wordSyllables;
+            if (anyTopHasReadingHint) {
+                // 持有拷贝而非 string_view：segmented 是临时串，视图会悬垂。
+                std::vector<std::string> rawSyllables;
                 {
-                    std::string_view pinyin = item.fullPinyin;
-                    if (pinyin.starts_with("!u!") || pinyin.starts_with("!U!")) {
-                        pinyin.remove_prefix(3);
-                    }
-                    for (std::size_t start = 0; start < pinyin.size();) {
-                        const auto sep = pinyin.find('\'', start);
-                        const auto stop = sep == std::string_view::npos ? pinyin.size() : sep;
+                    const auto segmented =
+                        core::PinyinMatchPolicy::segmentPinyin(rawInput);
+                    for (std::size_t start = 0; start < segmented.size();) {
+                        const auto sep = segmented.find('\'', start);
+                        const auto stop = sep == std::string::npos ? segmented.size() : sep;
                         if (stop > start) {
-                            wordSyllables.emplace_back(pinyin.substr(start, stop - start));
+                            rawSyllables.emplace_back(segmented.substr(start, stop - start));
                         }
-                        if (sep == std::string_view::npos) break;
+                        if (sep == std::string::npos) break;
                         start = sep + 1;
                     }
                 }
-                if (wordSyllables.size() != charCount) {
-                    continue;
-                }
-                bool sameWordTyping = true;
-                for (std::size_t s = 0; s < charCount; ++s) {
-                    if (s == hint->afterCharIndex) continue;
-                    if (rawSyllables[s] != wordSyllables[s]) {
-                        sameWordTyping = false;
+                bool rawIsFullPinyin = !rawSyllables.empty();
+                for (const auto &syllable : rawSyllables) {
+                    if (!core::PinyinMatchPolicy::isStandardSyllable(syllable)) {
+                        rawIsFullPinyin = false;
                         break;
                     }
                 }
-                if (!sameWordTyping) {
-                    continue;
+                std::size_t hinted = 0;
+                for (std::size_t i = 0; i < page_.items.size() && i < 3 && hinted < 2; ++i) {
+                    auto &item = page_.items[i];
+                    if (!rawIsFullPinyin || !item.isLexical ||
+                        item.source == core::CandidateSource::Raw ||
+                        item.source == core::CandidateSource::Command ||
+                        item.source == core::CandidateSource::EnglishDefinition) {
+                        continue;
+                    }
+                    const auto *hint = core::readingHintFor(item.text);
+                    if (hint == nullptr) {
+                        continue;
+                    }
+                    std::size_t charCount = 0;
+                    for (const char c : item.text) {
+                        if ((static_cast<unsigned char>(c) & 0xC0) != 0x80) ++charCount;
+                    }
+                    if (charCount == 0 || rawSyllables.size() != charCount ||
+                        hint->afterCharIndex >= charCount) {
+                        continue; // 输入音节与整词字数不对应（简拼/部分消费）
+                    }
+                    std::vector<std::string_view> wordSyllables;
+                    {
+                        std::string_view pinyin = item.fullPinyin;
+                        if (pinyin.starts_with("!u!") || pinyin.starts_with("!U!")) {
+                            pinyin.remove_prefix(3);
+                        }
+                        for (std::size_t start = 0; start < pinyin.size();) {
+                            const auto sep = pinyin.find('\'', start);
+                            const auto stop = sep == std::string_view::npos ? pinyin.size() : sep;
+                            if (stop > start) {
+                                wordSyllables.emplace_back(pinyin.substr(start, stop - start));
+                            }
+                            if (sep == std::string_view::npos) break;
+                            start = sep + 1;
+                        }
+                    }
+                    if (wordSyllables.size() != charCount) {
+                        continue;
+                    }
+                    bool sameWordTyping = true;
+                    for (std::size_t s = 0; s < charCount; ++s) {
+                        if (s == hint->afterCharIndex) continue;
+                        if (rawSyllables[s] != wordSyllables[s]) {
+                            sameWordTyping = false;
+                            break;
+                        }
+                    }
+                    if (!sameWordTyping) {
+                        continue;
+                    }
+                    if (rawSyllables[hint->afterCharIndex] ==
+                        std::string_view(hint->canonicalToneless)) {
+                        continue; // 该字读音输入正确，不提示
+                    }
+                    item.readingHint = hint->reading;
+                    item.readingHintAfterCharIndex = hint->afterCharIndex;
+                    ++hinted;
                 }
-                if (rawSyllables[hint->afterCharIndex] ==
-                    std::string_view(hint->canonicalToneless)) {
-                    continue; // 该字读音输入正确，不提示
-                }
-                item.readingHint = hint->reading;
-                item.readingHintAfterCharIndex = hint->afterCharIndex;
-                ++hinted;
             }
         }
         if (extend) {
@@ -2172,6 +2178,7 @@ private:
     std::shared_ptr<SharedResources> shared_;
     core::PhraseFormationTracker phraseTracker_;
     RecentChoices recentChoices_;
+    ContextPrefixCache contextPrefixCache_;
     std::shared_ptr<libime::PinyinIME> contextIme_;
     std::unique_ptr<libime::PinyinContext> context;
     bool contextLearningEnabled_ = true;

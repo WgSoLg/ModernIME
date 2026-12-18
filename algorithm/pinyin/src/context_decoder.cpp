@@ -146,7 +146,8 @@ std::vector<libime::State> contextStates(const libime::LanguageModel &model,
 
 ContextDecoder::ContextDecoder(libime::PinyinContext &context, std::string_view before,
                                const core::LearningSnapshot *learning, std::int64_t nowMs,
-                               std::shared_ptr<const libime::StaticLanguageModelFile> contextModel)
+                               std::shared_ptr<const libime::StaticLanguageModelFile> contextModel,
+                               ContextPrefixCache *prefixCache)
     : context_(context), model_(context.ime()->model()->languageModelFile()),
       baseline_(model_.nullState()), state_(baseline_),
       evidenceModel_(contextModel ? contextModel : model_.languageModelFile()),
@@ -161,6 +162,15 @@ ContextDecoder::ContextDecoder(libime::PinyinContext &context, std::string_view 
         if (end != std::string_view::npos) before.remove_prefix(end + boundary.size());
     }
     if (before.empty() || !fcitx::utf8::validate(before)) return;
+    if (prefixCache != nullptr && prefixCache->initialized &&
+        prefixCache->before == before &&
+        prefixCache->modelFile == model_.languageModelFile().get() &&
+        prefixCache->contextModel == contextModel.get()) {
+        state_ = prefixCache->state;
+        evidenceStates_ = prefixCache->evidenceStates;
+        active_ = prefixCache->active;
+        return;
+    }
     std::vector<std::size_t> ends{0};
     for (std::size_t i = 1; i <= before.size(); ++i)
         if (i == before.size() || (static_cast<unsigned char>(before[i]) & 0xc0U) != 0x80U)
@@ -192,6 +202,15 @@ ContextDecoder::ContextDecoder(libime::PinyinContext &context, std::string_view 
         } else i = next;
     }
     if (!contextModel && active_) evidenceStates_.push_back(state_);
+    if (prefixCache != nullptr) {
+        prefixCache->before.assign(before);
+        prefixCache->modelFile = model_.languageModelFile().get();
+        prefixCache->contextModel = contextModel.get();
+        prefixCache->state = state_;
+        prefixCache->evidenceStates = evidenceStates_;
+        prefixCache->active = active_;
+        prefixCache->initialized = true;
+    }
 }
 
 double ContextDecoder::gain(const libime::SentenceResult &sentence) const {
@@ -201,8 +220,43 @@ double ContextDecoder::gain(const libime::SentenceResult &sentence) const {
     // original multi-character-only policy when falling back to the main LM.
     if (!independentModel && fcitx::utf8::length(sentence.toString()) < 2) return 0.0;
     if (sentence.sentence().empty()) return 0.0;
-    const auto firstWord = sentence.sentence().front()->word();
-    if (independentModel && evidenceModel_.isUnknown(evidenceModel_.index(firstWord), firstWord)) return 0.0;
+    const auto &firstWord = sentence.sentence().front()->word();
+    const bool singleCharSplit =
+        fcitx::utf8::length(sentence.toString()) >= 3 &&
+        fcitx::utf8::length(firstWord) == 1;
+    std::string cacheKey;
+    if (independentModel) {
+        cacheKey.reserve(firstWord.size() + 2);
+        cacheKey.append(firstWord);
+        cacheKey.push_back('\x1f');
+        cacheKey.push_back(singleCharSplit ? '1' : '0');
+        if (const auto found = independentGainCache_.find(cacheKey);
+            found != independentGainCache_.end()) {
+            return found->second;
+        }
+        const auto firstIndex = evidenceModel_.index(firstWord);
+        if (evidenceModel_.isUnknown(firstIndex, firstWord)) {
+            independentGainCache_.emplace(std::move(cacheKey), 0.0);
+            return 0.0;
+        }
+        double contextual = -std::numeric_limits<double>::infinity();
+        const libime::WordNode wordNode(firstWord, firstIndex);
+        for (const auto &state : evidenceStates_) {
+            libime::State out;
+            contextual = std::max<double>(contextual, evidenceModel_.score(state, wordNode, out));
+        }
+        libime::State out;
+        const double baseline = evidenceModel_.score(evidenceModel_.nullState(), wordNode, out);
+        const double difference = contextual - baseline;
+        double result = 0.0;
+        if (std::isfinite(difference) &&
+            !(difference > -0.75 && difference < (singleCharSplit ? 1.2 : 0.75))) {
+            const double limit = singleCharSplit ? 0.5 : 2.0;
+            result = std::clamp<double>(difference, -limit, limit);
+        }
+        independentGainCache_.emplace(std::move(cacheKey), result);
+        return result;
+    }
     // Word indices belong to their model. Re-index primary-decoder nodes by
     // text before scoring in the independent static context model.
     const auto score = [&](libime::State state) {
@@ -212,11 +266,6 @@ double ContextDecoder::gain(const libime::SentenceResult &sentence) const {
             total += evidenceModel_.score(state,
                 libime::WordNode(node->word(), evidenceModel_.index(node->word())), out);
             state = out;
-            // The independent model supplies evidence across the context/word
-            // boundary only. Internal fluency and tokenization remain owned by
-            // the primary decoder; comparing whole-sentence likelihood ratios
-            // across its tokenizations can reward an implausible split suffix.
-            if (independentModel) break;
         }
         return total;
     };
@@ -227,9 +276,6 @@ double ContextDecoder::gain(const libime::SentenceResult &sentence) const {
     // Suppress weak PMI fluctuations / KenLM backoff noise (e.g. "就是"+"卧室"
     // yielding +0.45 while "我是" gets -0.16 backoff) so only genuine context
     // transitions (>= 0.75) or strong mismatches (<= -0.75) affect ranking.
-    const bool singleCharSplit =
-        fcitx::utf8::length(sentence.toString()) >= 3 &&
-        fcitx::utf8::length(firstWord) == 1;
     if (difference > -0.75 && difference < (singleCharSplit ? 1.2 : 0.75)) {
         return 0.0;
     }
@@ -278,12 +324,25 @@ std::vector<core::CandidateScore> ContextDecoder::candidates() const {
                                 static_cast<double>(boostMargin)});
     }
     if (!active_ && learnedWords.empty()) return result;
+    if (learnedWords.empty() && !context_.useShuangpin() &&
+        core::PinyinMatchPolicy::isAbbreviationInput(context_.userInput())) {
+        const bool hasVowel = std::any_of(
+            context_.userInput().begin(), context_.userInput().end(),
+            [](char ch) {
+                return ch == 'a' || ch == 'e' || ch == 'i' || ch == 'o' || ch == 'u' || ch == 'v';
+            });
+        if (!hasVowel) {
+            return result;
+        }
+    }
     auto graph = context_.useShuangpin()
         ? libime::PinyinEncoder::parseUserShuangpin(context_.userInput(), *ime.shuangpinProfile(), ime.fuzzyFlags())
         : libime::PinyinEncoder::parseUserPinyin(context_.userInput(), ime.fuzzyFlags());
     libime::Lattice lattice;
     libime::PinyinMatchState match(&context_);
-    libime::PinyinDecoder decoder(&dictionary, &model_);
+    const libime::PinyinDictionary *decodeDict =
+        learnedWords.empty() ? ime.dict() : &dictionary;
+    libime::PinyinDecoder decoder(decodeDict, &model_);
     if (!decoder.decode(lattice, graph, 16, state_, ime.maxDistance(), ime.minPath(),
                         ime.beamSize(), ime.frameSize(), &match)) return result;
     for (std::size_t i = 0; i < lattice.sentenceSize(); ++i) {

@@ -162,6 +162,12 @@ public:
     bool temporaryEnglishMode() const { return auxiliaryMode_ == AuxiliaryInputMode::TemporaryEnglish; }
     void setComponentLookup(std::shared_ptr<const core::ComponentLookup> lookup) { componentLookup_ = std::move(lookup); }
     void setCandidateFilterIndex(std::shared_ptr<const core::CandidateFilterIndex> index) { candidateFilterIndex_ = std::move(index); }
+    void setComponentLookupLoader(std::function<std::shared_ptr<const core::ComponentLookup>()> loader) {
+        componentLookupLoader_ = std::move(loader);
+    }
+    void setCandidateFilterIndexLoader(std::function<std::shared_ptr<const core::CandidateFilterIndex>()> loader) {
+        candidateFilterIndexLoader_ = std::move(loader);
+    }
     bool setCandidateFilter(std::string query);
     void clearCandidateFilter();
     bool candidateFiltering() const { return candidateFiltering_; }
@@ -369,8 +375,13 @@ private:
     };
     std::optional<UndoCommit> undoCommit_;
     AuxiliaryInputMode auxiliaryMode_ = AuxiliaryInputMode::None;
+    const std::shared_ptr<const core::ComponentLookup> &ensureComponentLookup();
+    const std::shared_ptr<const core::CandidateFilterIndex> &ensureCandidateFilterIndex();
+
     std::shared_ptr<const core::ComponentLookup> componentLookup_;
     std::shared_ptr<const core::CandidateFilterIndex> candidateFilterIndex_;
+    std::function<std::shared_ptr<const core::ComponentLookup>()> componentLookupLoader_;
+    std::function<std::shared_ptr<const core::CandidateFilterIndex>()> candidateFilterIndexLoader_;
     bool candidateFiltering_ = false;
     std::string candidateFilterQuery_;
     std::string symbolCategory_;

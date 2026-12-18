@@ -327,8 +327,12 @@ AsyncClipboardHistory::~AsyncClipboardHistory() { impl_->shutdown(); }
 void AsyncClipboardHistory::setObservationBaseline(std::string_view text) {
     if (!impl_->closed) impl_->tracker.setBaseline(text);
 }
-void AsyncClipboardHistory::observe(std::string_view text) {
-    if (!impl_->closed && !impl_->pauseRequested && impl_->tracker.accept(text)) impl_->waiting.observe(text);
+bool AsyncClipboardHistory::observe(std::string_view text) {
+    if (!impl_->closed && !impl_->pauseRequested && impl_->tracker.accept(text)) {
+        impl_->waiting.observe(text);
+        return true;
+    }
+    return false;
 }
 void AsyncClipboardHistory::requestRefresh() {
     if (impl_->closed || impl_->pauseRequested) return;

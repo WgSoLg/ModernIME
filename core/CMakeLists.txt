@@ -4,6 +4,7 @@ add_library(modernime_core STATIC
     src/input_state.cpp
     src/candidate_ranker.cpp
     src/pinyin_match.cpp
+    src/pinyin_match_basic.cpp
     src/punctuation.cpp
     src/learning_snapshot.cpp
     src/english_recall_index.cpp

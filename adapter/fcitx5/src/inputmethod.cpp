@@ -23,14 +23,17 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <fcntl.h>
 #include <fstream>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <sys/inotify.h>
 #include <unistd.h>
 #include <utility>
 
@@ -79,7 +82,7 @@ std::optional<Value> callOnInputThread(fcitx::EventDispatcher &dispatcher,
     return future.get();
 }
 
-void scheduleOnInputThread(fcitx::EventDispatcher &dispatcher,
+[[maybe_unused]] void scheduleOnInputThread(fcitx::EventDispatcher &dispatcher,
     std::weak_ptr<ReadyNotificationEndpoint> endpoint, std::function<void()> function) {
     dispatcher.schedule([endpoint, function = std::move(function)] {
         auto owner = endpoint.lock();
@@ -538,8 +541,16 @@ FcitxInputContextState::FcitxInputContextState(
       , settingsGeneration_(settingsGeneration) {
         (void)resources;
 #endif
-    controller_.setComponentLookup(resources.componentLookup);
-    controller_.setCandidateFilterIndex(resources.candidateFilter);
+    if (resources.componentLookup) {
+        controller_.setComponentLookup(resources.componentLookup);
+    } else if (resources.componentLookupLoader) {
+        controller_.setComponentLookupLoader(resources.componentLookupLoader);
+    }
+    if (resources.candidateFilter) {
+        controller_.setCandidateFilterIndex(resources.candidateFilter);
+    } else if (resources.candidateFilterLoader) {
+        controller_.setCandidateFilterIndexLoader(resources.candidateFilterLoader);
+    }
     controller_.setClipboardFavoriteHandler(resources.clipboardFavoriteHandler);
     host_.setController(controller_, &surroundingContext_);
     controller_.setActive(settings.defaultMode == core::InputMode::Chinese);
@@ -606,35 +617,17 @@ ModernIMEInputMethod::ModernIMEInputMethod(fcitx::AddonManager *manager,
           // 保证首键路径不再承担全量词典加载。
           ensurePinyinResources();
 #endif
-          ensureAuxResources();
           return new FcitxInputContextState(inputContext, settings_,
                                             resources_, settingsGeneration_);
       }) {
-    // Load the optional converter on activation. Starting another addon here
-    // re-enters AddonManager's loader and prevents engine startup.
     {
-        auto compPromise =
-            std::make_shared<std::promise<std::shared_ptr<const core::ComponentLookup>>>();
-        componentLookupFuture_ = compPromise->get_future();
-        std::thread([compPromise]() {
-            try {
-                compPromise->set_value(std::make_shared<const core::ComponentLookup>());
-            } catch (...) {
-                compPromise->set_exception(std::current_exception());
-            }
-        }).detach();
-
-        auto filterPromise =
-            std::make_shared<std::promise<std::shared_ptr<const core::CandidateFilterIndex>>>();
-        candidateFilterFuture_ = filterPromise->get_future();
-        std::thread([filterPromise]() {
-            try {
-                filterPromise->set_value(
-                    std::make_shared<const core::CandidateFilterIndex>());
-            } catch (...) {
-                filterPromise->set_exception(std::current_exception());
-            }
-        }).detach();
+        std::weak_ptr<bool> weakAlive = auxOwnerAlive_;
+        resources_.componentLookupLoader = [this, weakAlive]() -> std::shared_ptr<const core::ComponentLookup> {
+            return weakAlive.expired() ? nullptr : ensureComponentLookup();
+        };
+        resources_.candidateFilterLoader = [this, weakAlive]() -> std::shared_ptr<const core::CandidateFilterIndex> {
+            return weakAlive.expired() ? nullptr : ensureCandidateFilterIndex();
+        };
     }
 #ifdef MODERNIME_HAS_LIBIME_PINYIN
     // One dictionary/language-model/learning-writer set for the whole engine;
@@ -785,15 +778,31 @@ ModernIMEInputMethod::ModernIMEInputMethod(fcitx::AddonManager *manager,
             CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + 500000, 500000,
             [this](fcitx::EventSourceTime *source, std::uint64_t) {
                 pollClipboard();
-                source->setNextInterval(500000);
+                const std::uint64_t intervalUs =
+                    clipboardPollingBackedOff_ ? 2000000ULL : 500000ULL;
+                source->setNextInterval(intervalUs);
                 source->setEnabled(true);
                 return true;
             });
+        focusInWatcher_ = instance_->watchEvent(
+            fcitx::EventType::InputContextFocusIn,
+            fcitx::EventWatcherPhase::Default,
+            [this](fcitx::Event &event) {
+                auto *ic = static_cast<fcitx::InputContextEvent &>(event).inputContext();
+                if (ic != nullptr && instance_->inputMethod(ic) == "modernime") {
+                    wakeClipboardPolling();
+                }
+            });
+        setupInotify();
+        const std::uint64_t fileIntervalUs =
+            (inotifyFd_ >= 0 && !settingsLoadFailed_) ? 15000000ULL : 2000000ULL;
         fileTimer_ = instance_->eventLoop().addTimeEvent(
-            CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + 2000000, 2000000,
+            CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + fileIntervalUs, fileIntervalUs,
             [this](fcitx::EventSourceTime *source, std::uint64_t) {
                 pollFileChanges();
-                source->setNextInterval(2000000);
+                const std::uint64_t nextIntervalUs =
+                    (inotifyFd_ >= 0 && !settingsLoadFailed_) ? 15000000ULL : 2000000ULL;
+                source->setNextInterval(nextIntervalUs);
                 source->setEnabled(true);
                 return true;
             });
@@ -812,10 +821,21 @@ ModernIMEInputMethod::ModernIMEInputMethod(fcitx::AddonManager *manager,
 }
 
 ModernIMEInputMethod::~ModernIMEInputMethod() {
+    auxOwnerAlive_.reset();
     surroundingWatcher_.reset();
     clipboardCapabilityWatcher_.reset();
+    focusInWatcher_.reset();
     clipboardTimer_.reset();
     fileTimer_.reset();
+    inotifySource_.reset();
+    if (inotifyFd_ >= 0) {
+        for (int wd : inotifyWatches_) {
+            ::inotify_rm_watch(inotifyFd_, wd);
+        }
+        inotifyWatches_.clear();
+        ::close(inotifyFd_);
+        inotifyFd_ = -1;
+    }
 #ifdef MODERNIME_HAS_LIBIME_PINYIN
     backendService_.reset();
     if (resources_.pinyin) {
@@ -835,12 +855,6 @@ ModernIMEInputMethod::~ModernIMEInputMethod() {
         }
     }
     dispatcher_.detach();
-    if (componentLookupFuture_.valid()) {
-        componentLookupFuture_.wait();
-    }
-    if (candidateFilterFuture_.valid()) {
-        candidateFilterFuture_.wait();
-    }
 #ifdef MODERNIME_HAS_LIBIME_PINYIN
     // 后台线程只持有 promise/paths/options 的值拷贝，不引用 this；
     // 这里等待加载结果落地，避免析构先于 set_value 完成。
@@ -878,6 +892,9 @@ FcitxInputContextState *ModernIMEInputMethod::focusedActiveState() const {
 void ModernIMEInputMethod::consumeClipboardSnapshot() {
     if (auto snapshot = clipboardHistory_->takeSnapshot()) {
         clipboardSnapshot_ = std::move(*snapshot);
+        if (clipboardSnapshot_.availability != core::ClipboardAvailability::Loading) {
+            clipboardInitialReady_ = true;
+        }
         if (!clipboardSnapshot_.error.empty() && clipboardSnapshot_.error != lastHistoryError_) {
             FCITX_ERROR() << "ModernIME clipboard history: " << clipboardSnapshot_.error;
         }
@@ -1057,12 +1074,28 @@ bool shouldCommitCompositionBeforePassThrough(std::string_view preedit,
     return (unicode >= '0' && unicode <= '9');
 }
 
+void ModernIMEInputMethod::wakeClipboardPolling() {
+    if (!clipboardPollingBackedOff_ || !clipboardTimer_) {
+        return;
+    }
+    clipboardPollingBackedOff_ = false;
+    try {
+        clipboardTimer_->setNextInterval(500000ULL);
+        clipboardTimer_->setTime(fcitx::now(CLOCK_MONOTONIC) + 50000ULL);
+        clipboardTimer_->setEnabled(true);
+    } catch (const std::exception &) {
+        // The event loop may already be in SD_EVENT_FINISHED when a test
+        // invokes keyEvent() directly after eventLoop().exit().
+    }
+}
+
 void ModernIMEInputMethod::pollClipboard() {
     if (maintenanceActive_) return;
     consumeClipboardSnapshot();
     if (!keyBindings_.clipboardEnabled || !settings_.inputEnabled || manager_ == nullptr ||
         instance_ == nullptr) {
         clipboardNeedsBaseline_ = true;
+        clipboardPollingBackedOff_ = true;
         return;
     }
     // 先做最廉价的短路判断再查 addon：ModernIME 非当前输入法时
@@ -1076,8 +1109,10 @@ void ModernIMEInputMethod::pollClipboard() {
         inputContext->capabilityFlags().test(fcitx::CapabilityFlag::Sensitive) ||
         instance_->inputMethod(inputContext) != "modernime") {
         clipboardNeedsBaseline_ = true;
+        clipboardPollingBackedOff_ = true;
         return;
     }
+    clipboardPollingBackedOff_ = false;
     if (!clipboardAddonLookupAttempted_) {
         clipboardAddon_ = manager_->addon("clipboard", true);
         clipboardAddonLookupAttempted_ = true;
@@ -1104,15 +1139,29 @@ void ModernIMEInputMethod::pollClipboard() {
         const auto text = clipboardAddon_->callWithSignature<
             std::string(const fcitx::InputContext *)>(
             "Clipboard::clipboard", inputContext);
+        bool acceptedObservation = false;
         if (clipboardNeedsBaseline_) {
             // A value left during an excluded interval is not a new allowed
             // copy. Only later changes may enter history; dedup stays in core.
             clipboardHistory_->setObservationBaseline(text);
             clipboardNeedsBaseline_ = false;
         } else {
-            clipboardHistory_->observe(text);
+            acceptedObservation = clipboardHistory_->observe(text);
         }
-        clipboardHistory_->requestRefresh();
+        const auto paths = settingsPaths();
+        const auto historyStamp = core::SettingsFileStamp::fromPath(paths.clipboardHistory);
+        const auto favoritesStamp = core::SettingsFileStamp::fromPath(paths.clipboardFavorites);
+        const bool fileStampChanged =
+            (historyStamp != clipboardHistoryStamp_) ||
+            (favoritesStamp != clipboardFavoritesStamp_);
+        clipboardHistoryStamp_ = historyStamp;
+        clipboardFavoritesStamp_ = favoritesStamp;
+        const bool dirty = clipboardFilesDirty_;
+        clipboardFilesDirty_ = false;
+        if (acceptedObservation || fileStampChanged || dirty ||
+            !clipboardInitialReady_ || !lastHistoryError_.empty()) {
+            clipboardHistory_->requestRefresh();
+        }
     } catch (const std::exception &) {
         clipboardNeedsBaseline_ = true;
         // A third-party or older clipboard addon may not expose this optional
@@ -1250,31 +1299,122 @@ void ModernIMEInputMethod::pollFileChanges() {
 #endif
 }
 
-void ModernIMEInputMethod::ensureAuxResources() {
-    if (auxResourcesResolved_) {
+void ModernIMEInputMethod::setupInotify() {
+    if (instance_ == nullptr || inotifyFd_ >= 0) {
         return;
     }
-    auxResourcesResolved_ = true;
-    try {
-        if (componentLookupFuture_.valid()) {
-            resources_.componentLookup = componentLookupFuture_.get();
-        }
-    } catch (const std::exception &error) {
-        FCITX_ERROR() << "ModernIME component lookup load failed: " << error.what();
+    inotifyFd_ = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (inotifyFd_ < 0) {
+        return;
     }
-    try {
-        if (candidateFilterFuture_.valid()) {
-            resources_.candidateFilter = candidateFilterFuture_.get();
+    refreshInotifyWatches();
+    inotifySource_ = instance_->eventLoop().addIOEvent(
+        inotifyFd_, fcitx::IOEventFlag::In,
+        [this](fcitx::EventSourceIO *, int, fcitx::IOEventFlags) {
+            handleInotifyEvents();
+            return true;
+        });
+    if (!inotifySource_) {
+        for (int wd : inotifyWatches_) {
+            ::inotify_rm_watch(inotifyFd_, wd);
         }
-    } catch (const std::exception &error) {
-        FCITX_ERROR() << "ModernIME candidate filter load failed: " << error.what();
+        inotifyWatches_.clear();
+        ::close(inotifyFd_);
+        inotifyFd_ = -1;
     }
+}
+
+void ModernIMEInputMethod::refreshInotifyWatches() {
+    if (inotifyFd_ < 0) {
+        return;
+    }
+    for (int wd : inotifyWatches_) {
+        ::inotify_rm_watch(inotifyFd_, wd);
+    }
+    inotifyWatches_.clear();
+    const auto paths = settingsPaths();
+    std::vector<std::filesystem::path> dirs;
+    const auto addDir = [&dirs](const std::filesystem::path &dir) {
+        if (dir.empty()) return;
+        std::error_code ec;
+        if (std::filesystem::is_directory(dir, ec)) {
+            dirs.push_back(dir);
+        }
+    };
+    addDir(paths.settingsFile.parent_path());
+    addDir(paths.userDictionary.parent_path());
+    addDir(paths.learningStore.parent_path());
+#ifdef MODERNIME_HAS_LIBIME_PINYIN
+    if (resources_.pinyin) {
+        const auto addPackRoot = [&](const std::filesystem::path &root) {
+            if (root.empty()) return;
+            addDir(root);
+            addDir(root.parent_path());
+            std::error_code ec;
+            for (std::filesystem::directory_iterator it(root, ec), end;
+                 it != end && !ec; it.increment(ec)) {
+                if (it->is_directory(ec) && !it->is_symlink(ec)) {
+                    addDir(it->path());
+                }
+            }
+        };
+        addPackRoot(resources_.pinyin->dictionaryPacksPath());
+        addPackRoot(resources_.pinyin->bundledDictionaryPacksPath());
+    }
+#endif
+    std::sort(dirs.begin(), dirs.end());
+    dirs.erase(std::unique(dirs.begin(), dirs.end()), dirs.end());
+    constexpr std::uint32_t kMask =
+        IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE | IN_DELETE | IN_ATTRIB | IN_MOVE_SELF;
+    for (const auto &dir : dirs) {
+        const int wd = ::inotify_add_watch(inotifyFd_, dir.c_str(), kMask);
+        if (wd >= 0) {
+            inotifyWatches_.push_back(wd);
+        }
+    }
+}
+
+void ModernIMEInputMethod::handleInotifyEvents() {
+    if (inotifyFd_ < 0) {
+        return;
+    }
+    alignas(struct inotify_event) char buffer[4096];
+    bool needWatchRefresh = false;
+    for (;;) {
+        const ssize_t bytes = ::read(inotifyFd_, buffer, sizeof(buffer));
+        if (bytes < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (bytes == 0) break;
+        std::size_t offset = 0;
+        while (offset + sizeof(struct inotify_event) <= static_cast<std::size_t>(bytes)) {
+            const auto *ev = reinterpret_cast<const struct inotify_event *>(buffer + offset);
+            if ((ev->mask & (IN_CREATE | IN_ISDIR | IN_MOVED_TO | IN_MOVE_SELF)) != 0) {
+                needWatchRefresh = true;
+            }
+            offset += sizeof(struct inotify_event) + ev->len;
+        }
+    }
+    if (needWatchRefresh) {
+        refreshInotifyWatches();
+    }
+    clipboardFilesDirty_ = true;
+    pollFileChanges();
+}
+
+std::shared_ptr<const core::ComponentLookup> ModernIMEInputMethod::ensureComponentLookup() {
     if (!resources_.componentLookup) {
         resources_.componentLookup = std::make_shared<const core::ComponentLookup>();
     }
+    return resources_.componentLookup;
+}
+
+std::shared_ptr<const core::CandidateFilterIndex> ModernIMEInputMethod::ensureCandidateFilterIndex() {
     if (!resources_.candidateFilter) {
         resources_.candidateFilter = std::make_shared<const core::CandidateFilterIndex>();
     }
+    return resources_.candidateFilter;
 }
 
 #ifdef MODERNIME_HAS_LIBIME_PINYIN
@@ -1286,6 +1426,7 @@ void ModernIMEInputMethod::ensurePinyinResources() {
     try {
         resources_.pinyin = pinyinResourcesFuture_.get();
         if (resources_.pinyin) {
+            refreshInotifyWatches();
             auto endpoint = readyEndpoint_;
             resources_.pinyin->setOnReadyCallback([endpoint]() {
                 if (endpoint) {
@@ -1351,6 +1492,7 @@ void ModernIMEInputMethod::ensurePinyinResources() {
 void ModernIMEInputMethod::keyEvent(const fcitx::InputMethodEntry &,
                                     fcitx::KeyEvent &event) {
     InputDispatchTimer timing{*compatibility_, event};
+    wakeClipboardPolling();
     consumeClipboardSnapshot();
     if (event.isRelease()) {
         const bool isLeftShift = event.key().check(FcitxKey_Shift_L);
@@ -1565,6 +1707,7 @@ void ModernIMEInputMethod::keyEvent(const fcitx::InputMethodEntry &,
 void ModernIMEInputMethod::activate(const fcitx::InputMethodEntry &,
                                     fcitx::InputContextEvent &event) {
     observeCompatibility(event.inputContext());
+    wakeClipboardPolling();
     // Activation runs after engine construction; lazy addon loading is safe
     // here and keeps an optional missing converter from blocking input.
     if (manager_) manager_->addon("chttrans", true);

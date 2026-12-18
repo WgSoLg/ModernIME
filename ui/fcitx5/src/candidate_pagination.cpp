@@ -69,4 +69,91 @@ std::vector<core::PageBoundary> CandidatePagination::partition(
     return boundaries;
 }
 
+std::vector<core::PageBoundary> CandidatePagination::partitionLazy(
+    std::size_t totalCount,
+    std::size_t targetCursor,
+    const CandidateBarMetrics &metrics,
+    const std::function<core::CandidateItem(std::size_t)> &itemAt,
+    const std::function<double(std::string_view)> &textWidth,
+    std::vector<core::CandidateItem> *projectedOut) {
+    if (projectedOut != nullptr) {
+        projectedOut->clear();
+    }
+    if (totalCount == 0 || !itemAt) {
+        return {};
+    }
+    const auto clampedCursor = std::min(targetCursor, totalCount - 1);
+    std::vector<core::CandidateItem> localProjected;
+    auto &projected = projectedOut != nullptr ? *projectedOut : localProjected;
+    projected.reserve(std::min<std::size_t>(totalCount, 32));
+    const auto ensureItem = [&](std::size_t index) -> const core::CandidateItem & {
+        while (projected.size() <= index) {
+            projected.push_back(itemAt(projected.size()));
+        }
+        return projected[index];
+    };
+
+    std::vector<core::PageBoundary> boundaries;
+    const auto availableWidth = std::max(
+        0.0, metrics.panelWidth - 2.0 * metrics.horizontalPadding);
+    const auto maxNumbered = metrics.maxCandidates > 0
+                                 ? metrics.maxCandidates
+                                 : kMaximumNumberedCandidates;
+    bool coveredTarget = false;
+    bool coveredLookahead = false;
+
+    for (std::size_t begin = 0; begin < totalCount;) {
+        auto end = begin;
+        double baseWidth = 0.0;
+        double maximumSelectedExtra = 0.0;
+        while (end < totalCount && end - begin < maxNumbered) {
+            const auto &item = ensureItem(end);
+            const auto localIndex = end - begin;
+            auto displayText = std::to_string(localIndex + 1) + "." +
+                               item.text;
+            displayText += item.readingHint;
+            if (!item.annotation.empty()) {
+                displayText += " (" + item.annotation + ")";
+            }
+            const auto measuredWidth =
+                textWidth ? std::max(0.0, textWidth(displayText)) : 0.0;
+            const auto itemWidth = std::max(
+                metrics.candidateWidth,
+                measuredWidth + 2.0 * metrics.candidateTextPadding);
+            const auto selectedWidth = std::max(
+                metrics.selectedWidth,
+                measuredWidth + 2.0 * metrics.selectedTextPadding);
+            const auto nextBaseWidth =
+                baseWidth +
+                (localIndex == 0 ? 0.0 : metrics.candidateGap) + itemWidth;
+            const auto nextSelectedExtra = std::max(
+                maximumSelectedExtra, selectedWidth - itemWidth);
+            if (localIndex > 0 &&
+                nextBaseWidth + nextSelectedExtra > availableWidth) {
+                break;
+            }
+            baseWidth = nextBaseWidth;
+            maximumSelectedExtra = nextSelectedExtra;
+            ++end;
+            if (localIndex == 0 &&
+                baseWidth + maximumSelectedExtra > availableWidth) {
+                break;
+            }
+        }
+        boundaries.push_back({begin, end});
+        begin = end;
+        if (coveredTarget) {
+            coveredLookahead = true;
+            break;
+        }
+        if (clampedCursor < end) {
+            coveredTarget = true;
+        }
+    }
+    if (coveredLookahead && !boundaries.empty() && boundaries.back().end < totalCount) {
+        boundaries.push_back({boundaries.back().end, totalCount});
+    }
+    return boundaries;
+}
+
 } // namespace modernime::ui

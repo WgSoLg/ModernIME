@@ -2,14 +2,13 @@
 
 #include "modernime/core/candidate_model.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace modernime::core {
@@ -29,8 +28,26 @@ public:
         std::string_view expression, std::size_t characterOffset = 0) const;
     static std::filesystem::path defaultStrokePath();
 private:
-    std::map<std::string, std::unordered_set<std::string>> components_;
-    std::unordered_map<std::string, std::vector<std::string>> strokes_;
+    struct ComponentEntry {
+        std::uint32_t keyOff = 0;
+        std::uint32_t charOff = 0;
+        std::uint16_t keyLen = 0;
+        std::uint8_t charLen = 0;
+    };
+    struct StrokeEntry {
+        std::uint32_t seqOff = 0;
+        std::uint32_t charOff = 0;
+        std::uint8_t seqLen = 0;
+        std::uint8_t charLen = 0;
+    };
+
+    std::string_view view(std::uint32_t off, std::size_t len) const noexcept {
+        return std::string_view(pool_).substr(off, len);
+    }
+
+    std::string pool_;
+    std::vector<ComponentEntry> components_;
+    std::vector<StrokeEntry> strokes_;
     std::string error_;
 };
 

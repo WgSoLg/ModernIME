@@ -715,7 +715,8 @@ bool ModernIMEController::handle(const KeyEvent &event) {
         return false;
     }
     if (event.kind == KeyKind::OpenCandidateFilter) {
-        if (sensitive_ || !provider_ || !candidateFilterIndex_ || !candidateFilterIndex_->available() ||
+        const auto &filterIndex = ensureCandidateFilterIndex();
+        if (sensitive_ || !provider_ || !filterIndex || !filterIndex->available() ||
             compositionInput_.empty() || auxiliaryInputActive() || clipboardMode_) return false;
         candidateFiltering_ = true;
         candidateFilterQuery_.clear();
@@ -2049,8 +2050,9 @@ void ModernIMEController::publishAuxiliaryPage() {
         auxiliaryMode_ == AuxiliaryInputMode::Symbols ? (symbolsFavoritesOnly_ ? "收藏符号：" : "符号：") : "";
     page_.preedit = std::string(prefix) + auxiliaryInput_;
     if (auxiliaryMode_ == AuxiliaryInputMode::ComponentLookup) {
-        if (componentLookup_) {
-            for (const auto &match : componentLookup_->lookup(auxiliaryInput_)) {
+        const auto &lookup = ensureComponentLookup();
+        if (lookup) {
+            for (const auto &match : lookup->lookup(auxiliaryInput_)) {
                 core::CandidateItem item;
                 item.text = match.text;
                 item.annotation = match.components;
@@ -2062,7 +2064,7 @@ void ModernIMEController::publishAuxiliaryPage() {
         }
         if (page_.items.empty()) {
             core::CandidateItem hint;
-            hint.text = !componentLookup_ || !componentLookup_->available() ? "拆字数据不可用" :
+            hint.text = !lookup || !lookup->available() ? "拆字数据不可用" :
                 auxiliaryInput_.empty() ? "输入部件拼音，如 mumu → 林" : "没有匹配的拆字";
             hint.source = core::CandidateSource::None;
             page_.items.push_back(std::move(hint));
@@ -2111,15 +2113,30 @@ void ModernIMEController::prepareForApplicationShortcut() {
     else cancelAuxiliaryInput();
 }
 
+const std::shared_ptr<const core::ComponentLookup> &ModernIMEController::ensureComponentLookup() {
+    if (!componentLookup_ && componentLookupLoader_) {
+        componentLookup_ = componentLookupLoader_();
+    }
+    return componentLookup_;
+}
+
+const std::shared_ptr<const core::CandidateFilterIndex> &ModernIMEController::ensureCandidateFilterIndex() {
+    if (!candidateFilterIndex_ && candidateFilterIndexLoader_) {
+        candidateFilterIndex_ = candidateFilterIndexLoader_();
+    }
+    return candidateFilterIndex_;
+}
+
 bool ModernIMEController::setCandidateFilter(std::string query) {
-    if (!active() || sensitive_ || !provider_ || !candidateFilterIndex_ || compositionInput_.empty() ||
+    const auto &filterIndex = ensureCandidateFilterIndex();
+    if (!active() || sensitive_ || !provider_ || !filterIndex || compositionInput_.empty() ||
         auxiliaryInputActive() || clipboardMode_) return false;
     // A mode prefix remains editable before its first query character.
     if (query.empty() || query == "s:" || query == "c:") {
         candidateFiltering_ = true; candidateFilterQuery_ = std::move(query);
         provider_->clearCandidateFilter(); publishProviderPage(); return true;
     }
-    const auto filter = candidateFilterIndex_->predicate(query);
+    const auto filter = filterIndex->predicate(query);
     if (!filter || !provider_->setCandidateFilter(*filter)) return false;
     candidateFiltering_ = true; candidateFilterQuery_ = std::move(query);
     publishProviderPage();

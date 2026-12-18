@@ -40,8 +40,9 @@ public:
 
     void setObservationBaseline(std::string_view text);
     // Collects an observation; requestRefresh/Save schedules an idle batch.
+    // Returns true if the observation was newly accepted.
     // An in-flight completion and shutdown also drain accepted observations.
-    void observe(std::string_view text);
+    bool observe(std::string_view text);
     void requestRefresh();
     void requestSave();
     // Queues a full-text favorite add/remove without file I/O on the caller.

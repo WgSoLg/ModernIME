@@ -1,6 +1,7 @@
 #include "modernime/core/pinyin_match.h"
 #include "modernime/core/english_dictionary.h"
 #include "modernime/core/learning_policy.h"
+#include "pinyin_syllables_table.h"
 
 #include <algorithm>
 #include <array>
@@ -12,138 +13,13 @@
 namespace modernime::core {
 namespace {
 
-static constexpr std::string_view kValidPinyinSyllables[] = {
-    "a", "ai", "an", "ang", "ao",
-    "ba", "bai", "ban", "bang", "bao", "bei", "ben", "beng", "bi", "bian",
-    "biao", "bie", "bin", "bing", "bo", "bu",
-    "ca", "cai", "can", "cang", "cao", "ce", "cen", "ceng", "cha", "chai",
-    "chan", "chang", "chao", "che", "chen", "cheng", "chi", "chong", "chou",
-    "chu", "chua", "chuai", "chuan", "chuang", "chui", "chun", "chuo", "ci",
-    "cong", "cou", "cu", "cuan", "cui", "cun", "cuo",
-    "da", "dai", "dan", "dang", "dao", "de", "dei", "den", "deng", "di",
-    "dia", "dian", "diao", "die", "ding", "diu", "dong", "dou", "du",
-    "duan", "dui", "dun", "duo",
-    "e", "ei", "en", "eng", "er",
-    "fa", "fan", "fang", "fei", "fen", "feng", "fo", "fou", "fu",
-    "ga", "gai", "gan", "gang", "gao", "ge", "gei", "gen", "geng", "gong",
-    "gou", "gu", "gua", "guai", "guan", "guang", "gui", "gun", "guo",
-    "ha", "hai", "han", "hang", "hao", "he", "hei", "hen", "heng", "hong",
-    "hou", "hu", "hua", "huai", "huan", "huang", "hui", "hun", "huo",
-    "ji", "jia", "jian", "jiang", "jiao", "jie", "jin", "jing", "jiong",
-    "jiu", "ju", "juan", "jue", "jun",
-    "ka", "kai", "kan", "kang", "kao", "ke", "kei", "ken", "keng", "kong",
-    "kou", "ku", "kua", "kuai", "kuan", "kuang", "kui", "kun", "kuo",
-    "la", "lai", "lan", "lang", "lao", "le", "lei", "leng", "li", "lia",
-    "lian", "liang", "liao", "lie", "lin", "ling", "liu", "lo", "long",
-    "lou", "lu", "luan", "lun", "luo", "lv", "lve",
-    "ma", "mai", "man", "mang", "mao", "me", "mei", "men", "meng", "mi",
-    "mian", "miao", "mie", "min", "ming", "miu", "mo", "mou", "mu",
-    "na", "nai", "nan", "nang", "nao", "ne", "nei", "nen", "neng", "ni",
-    "nian", "niang", "niao", "nie", "nin", "ning", "niu", "nong", "nou",
-    "nu", "nuan", "nun", "nuo", "nv", "nve",
-    "o", "ou",
-    "pa", "pai", "pan", "pang", "pao", "pei", "pen", "peng", "pi", "pian",
-    "piao", "pie", "pin", "ping", "po", "pou", "pu",
-    "qi", "qia", "qian", "qiang", "qiao", "qie", "qin", "qing", "qiong",
-    "qiu", "qu", "quan", "que", "qun",
-    "ran", "rang", "rao", "re", "ren", "reng", "ri", "rong", "rou", "ru",
-    "rua", "ruan", "rui", "run", "ruo",
-    "sa", "sai", "san", "sang", "sao", "se", "sen", "seng", "sha", "shai",
-    "shan", "shang", "shao", "she", "shei", "shen", "sheng", "shi", "shou",
-    "shu", "shua", "shuai", "shuan", "shuang", "shui", "shun", "shuo", "si",
-    "song", "sou", "su", "suan", "sui", "sun", "suo",
-    "ta", "tai", "tan", "tang", "tao", "te", "teng", "ti", "tian", "tiao",
-    "tie", "ting", "tong", "tou", "tu", "tuan", "tui", "tun", "tuo",
-    "wa", "wai", "wan", "wang", "wei", "wen", "weng", "wo", "wu",
-    "xi", "xia", "xian", "xiang", "xiao", "xie", "xin", "xing", "xiong",
-    "xiu", "xu", "xuan", "xue", "xun",
-    "ya", "yan", "yang", "yao", "ye", "yi", "yin", "ying", "yo", "yong",
-    "you", "yu", "yuan", "yue", "yun",
-    "za", "zai", "zan", "zang", "zao", "ze", "zei", "zen", "zeng", "zha",
-    "zhai", "zhan", "zhang", "zhao", "zhe", "zhei", "zhen", "zheng", "zhi",
-    "zhong", "zhou", "zhu", "zhua", "zhuai", "zhuan", "zhuang", "zhui",
-    "zhun", "zhuo", "zi", "zong", "zou", "zu", "zuan", "zui", "zun", "zuo",
-};
-
-bool isValidMandarinSyllable(std::string_view s) noexcept {
-    return std::binary_search(std::begin(kValidPinyinSyllables),
-                              std::end(kValidPinyinSyllables), s);
-}
-
-bool segmentConcatenatedPinyin(std::string_view text,
-                               std::size_t offset,
-                               std::vector<std::string_view> &out,
-                               std::vector<unsigned char> &failed) {
-    if (offset == text.size()) {
-        return true;
-    }
-    if (failed[offset]) {
-        return false;
-    }
-    const std::size_t maxLen = std::min<std::size_t>(6, text.size() - offset);
-    for (std::size_t len = maxLen; len >= 1; --len) {
-        const auto candidate = text.substr(offset, len);
-        if (isValidMandarinSyllable(candidate)) {
-            out.push_back(candidate);
-            if (segmentConcatenatedPinyin(text, offset + len, out, failed)) {
-                return true;
-            }
-            out.pop_back();
-        }
-    }
-    failed[offset] = 1;
-    return false;
-}
+using detail::isValidMandarinSyllable;
+using detail::kValidPinyinSyllables;
 
 } // namespace
 
-bool PinyinMatchPolicy::isValidPinyinSequence(std::string_view text) {
-    if (text.empty()) {
-        return false;
-    }
-    std::string lower;
-    lower.reserve(text.size());
-    for (const unsigned char ch : text) {
-        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'))) {
-            return false;
-        }
-        lower.push_back(static_cast<char>(ch >= 'A' && ch <= 'Z'
-                                             ? ch + ('a' - 'A') : ch));
-    }
-    // 分类结果决定 Raw 学习资格，不能把输入过长当成“不是拼音”。
-    // 标准音节最多六字节，迭代可达性保证线性工作量且不随输入递归。
-    std::vector<unsigned char> reachable(lower.size() + 1, 0);
-    reachable[0] = 1;
-    for (std::size_t end = 1; end <= lower.size(); ++end) {
-        const auto maxLen = std::min<std::size_t>(6, end);
-        for (std::size_t len = 1; len <= maxLen; ++len) {
-            if (reachable[end - len] &&
-                isValidMandarinSyllable(std::string_view(lower).substr(end - len, len))) {
-                reachable[end] = 1;
-                break;
-            }
-        }
-    }
-    return reachable.back() != 0;
-}
-
 bool PinyinMatchPolicy::isCoreChineseWord(std::string_view text, std::string_view pinyin) {
     return isProtectedCoreDefault(text, pinyin);
-}
-
-bool PinyinMatchPolicy::isStandardSyllable(std::string_view syllable) {
-    if (syllable.empty() || syllable.size() > 7) {
-        return false;
-    }
-    std::array<char, 8> lowerBuf{};
-    for (std::size_t i = 0; i < syllable.size(); ++i) {
-        const unsigned char ch = static_cast<unsigned char>(syllable[i]);
-        if (!std::isalpha(ch)) {
-            return false;
-        }
-        lowerBuf[i] = static_cast<char>(std::tolower(ch));
-    }
-    return isValidMandarinSyllable(std::string_view(lowerBuf.data(), syllable.size()));
 }
 
 namespace {
@@ -266,150 +142,6 @@ std::string PinyinMatchPolicy::rhymeVariantInput(std::string_view input) {
         }
     }
     return std::string(input);
-}
-
-std::string PinyinMatchPolicy::canonical(std::string_view fullPinyin) {
-    if (fullPinyin.starts_with("!u!") || fullPinyin.starts_with("!U!")) {
-        fullPinyin.remove_prefix(3);
-    }
-    std::string result;
-    result.reserve(fullPinyin.size());
-    for (const char character : fullPinyin) {
-        if (character != '\'' && character != ',') {
-            result.push_back(static_cast<char>(std::tolower(
-                static_cast<unsigned char>(character))));
-        }
-    }
-    return result;
-}
-
-std::string PinyinMatchPolicy::segmentPinyin(std::string_view fullPinyin) {
-    if (fullPinyin.starts_with("!u!") || fullPinyin.starts_with("!U!")) {
-        fullPinyin.remove_prefix(3);
-    }
-    if (fullPinyin.empty()) {
-        return {};
-    }
-    if (fullPinyin.find_first_of("',") != std::string_view::npos) {
-        std::string normalized;
-        normalized.reserve(fullPinyin.size());
-        bool pendingSep = false;
-        for (const unsigned char ch : fullPinyin) {
-            if (ch == '\'' || ch == ',') {
-                if (!normalized.empty()) {
-                    pendingSep = true;
-                }
-                continue;
-            }
-            if (std::isalpha(ch)) {
-                if (pendingSep) {
-                    normalized.push_back('\'');
-                    pendingSep = false;
-                }
-                normalized.push_back(static_cast<char>(std::tolower(ch)));
-            } else {
-                normalized.push_back(static_cast<char>(ch));
-            }
-        }
-        return normalized;
-    }
-
-    std::string lower;
-    lower.reserve(fullPinyin.size());
-    for (const unsigned char ch : fullPinyin) {
-        if (!std::isalpha(ch)) {
-            return std::string(fullPinyin);
-        }
-        lower.push_back(static_cast<char>(std::tolower(ch)));
-    }
-    if (lower.size() > 48) {
-        return lower;
-    }
-
-    std::vector<std::string_view> syllables;
-    syllables.reserve(8);
-    std::vector<unsigned char> failed(lower.size() + 1, 0);
-    if (segmentConcatenatedPinyin(lower, 0, syllables, failed) && !syllables.empty()) {
-        std::string joined;
-        joined.reserve(lower.size() + syllables.size());
-        for (std::size_t i = 0; i < syllables.size(); ++i) {
-            if (i > 0) {
-                joined.push_back('\'');
-            }
-            joined.append(syllables[i]);
-        }
-        return joined;
-    }
-    return lower;
-}
-
-std::string PinyinMatchPolicy::abbreviationKey(std::string_view fullPinyin) {
-    if (fullPinyin.starts_with("!u!") || fullPinyin.starts_with("!U!")) {
-        fullPinyin.remove_prefix(3);
-    }
-    std::string segmentedStorage;
-    if (fullPinyin.find_first_of("',") == std::string_view::npos) {
-        segmentedStorage = segmentPinyin(fullPinyin);
-        fullPinyin = segmentedStorage;
-    }
-    std::string result;
-    bool syllableStart = true;
-    for (const char character : fullPinyin) {
-        if (character == '\'' || character == ',') {
-            syllableStart = true;
-            continue;
-        }
-        if (!std::isalpha(static_cast<unsigned char>(character))) {
-            continue;
-        }
-        if (syllableStart) {
-            result.push_back(static_cast<char>(std::tolower(
-                static_cast<unsigned char>(character))));
-        }
-        syllableStart = false;
-    }
-    return result;
-}
-
-bool PinyinMatchPolicy::validComposition(std::string_view userInput) {
-    constexpr std::size_t kMaxCompositionBytes = 96;
-    if (userInput.empty() || userInput.size() > kMaxCompositionBytes) {
-        return false;
-    }
-    if (userInput.front() == 'v' && userInput.size() > 1) {
-        bool allDigitsOrDot = true;
-        bool hasDot = false;
-        for (std::size_t i = 1; i < userInput.size(); ++i) {
-            char character = userInput[i];
-            if (character >= '0' && character <= '9') {
-                continue;
-            }
-            if (character == '.' && !hasDot) {
-                hasDot = true;
-                continue;
-            }
-            allDigitsOrDot = false;
-            break;
-        }
-        if (allDigitsOrDot) {
-            return true;
-        }
-    }
-    bool hasLetter = false;
-    bool separator = false;
-    for (const char character : userInput) {
-        if ((character >= 'a' && character <= 'z') ||
-            (character >= 'A' && character <= 'Z')) {
-            hasLetter = true;
-            separator = false;
-            continue;
-        }
-        if (character != '\'' || !hasLetter || separator) {
-            return false;
-        }
-        separator = true;
-    }
-    return hasLetter;
 }
 
 bool PinyinMatchPolicy::isAbbreviationInput(std::string_view userInput) {
@@ -1957,6 +1689,27 @@ std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
     const auto &tables = typoEditTables();
     const bool rawIsValidFull = allChunksValidPinyin(rawInput);
     const bool inputHasVowel = std::any_of(plainInput.begin(), plainInput.end(), isPinyinVowel);
+    const bool rawIsValidFullPlusTrailingPrefix = [&]() {
+        if (rawIsValidFull || rawInput.find('\'') != std::string_view::npos ||
+            plainInput.size() < 2) {
+            return false;
+        }
+        const std::size_t maxTail = std::min<std::size_t>(5, plainInput.size() - 1);
+        for (std::size_t tailLen = 1; tailLen <= maxTail; ++tailLen) {
+            const auto split = plainInput.size() - tailLen;
+            const auto head = std::string_view(plainInput).substr(0, split);
+            const auto tail = std::string_view(plainInput).substr(split);
+            const bool validTail =
+                (tailLen == 1 && isValidPinyinInitialChar(tail.front())) ||
+                tail == "zh" || tail == "ch" || tail == "sh" ||
+                tables.validPrefixes.contains(std::string(tail));
+            if (validTail && isValidPinyinSequence(head)) {
+                return true;
+            }
+        }
+        return false;
+    }();
+    const bool treatAsValidPrefix = rawIsValidFull || rawIsValidFullPlusTrailingPrefix;
     // Detect inputs that only parse as valid pinyin via an unseparated zero-initial
     // trailing vowel syllable (e.g. dianjua -> dian+ju+a, zhongfuo -> zhong+fu+o,
     // xuao -> xu+ao, shiang -> shi+ang) so adjacent-key recovery can still fire.
@@ -2121,7 +1874,7 @@ std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
                         for (const auto &target : it->second) {
                             if (target.originalValid) {
                                 if (!multiSyllableSpan ||
-                                    (rawIsValidFull && plainInput.size() > 14)) {
+                                    (treatAsValidPrefix && plainInput.size() > 14)) {
                                     continue;
                                 }
                                 if (target.syllable.ends_with("ao") &&
@@ -2130,7 +1883,7 @@ std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
                                       rawInput[pos + len] == 'o'))) {
                                     continue;
                                 }
-                            } else if (rawIsValidFull) {
+                            } else if (treatAsValidPrefix) {
                                 continue;
                             }
                             for (const auto &base : states) {
@@ -2177,10 +1930,10 @@ std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
                     for (const auto &target : it->second) {
                         if (target.originalValid) {
                             if (!multiSyllableSpan ||
-                                (rawIsValidFull && plainInput.size() > 10)) {
+                                (treatAsValidPrefix && plainInput.size() > 10)) {
                                 continue;
                             }
-                        } else if (rawIsValidFull && !usesUnseparatedZeroInitial) {
+                        } else if (treatAsValidPrefix && !usesUnseparatedZeroInitial) {
                             continue;
                         }
                         for (const auto &base : states) {
@@ -2204,6 +1957,23 @@ std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
     std::unordered_set<std::string> seenCanonical;
     const double bestDpCost =
         beam[n][1].empty() ? 0.0 : beam[n][1].front().dpCost;
+    bool hasCompletePath = false;
+    for (const auto &state : beam[n][1]) {
+        if (state.segments.empty()) {
+            continue;
+        }
+        if (!inputHasVowel && state.segments.size() >= 3) {
+            continue;
+        }
+        if (state.dpCost > bestDpCost + 2.4) {
+            break;
+        }
+        if (std::all_of(state.segments.begin(), state.segments.end(),
+                        [](const TypoSegment &seg) { return seg.isFullSyllable; })) {
+            hasCompletePath = true;
+            break;
+        }
+    }
     for (const auto &state : beam[n][1]) {
         if (state.segments.empty()) {
             continue;
@@ -2215,6 +1985,11 @@ std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
         }
         if (state.dpCost > bestDpCost + 2.4) {
             break;
+        }
+        if (hasCompletePath &&
+            std::any_of(state.segments.begin(), state.segments.end(),
+                        [](const TypoSegment &seg) { return !seg.isFullSyllable; })) {
+            continue;
         }
         TypoPath path;
         path.segments = state.segments;

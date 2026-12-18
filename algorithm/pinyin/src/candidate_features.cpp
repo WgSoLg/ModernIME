@@ -47,9 +47,20 @@ struct DictBonusResult {
 
 DictBonusResult dictionaryBonus(const libime::PinyinDictionary &dictionary,
                                std::string_view fullPinyin,
-                               std::string_view phrase) {
-    if (!validFullPinyin(fullPinyin)) {
-        return {0.0, false};
+                               std::string_view phrase,
+                               std::string_view preEncodedPinyin = {}) {
+    std::vector<char> encodedStorage;
+    std::string_view encodedView = preEncodedPinyin;
+    if (encodedView.empty()) {
+        if (!validFullPinyin(fullPinyin)) {
+            return {0.0, false};
+        }
+        try {
+            encodedStorage = libime::PinyinEncoder::encodeFullPinyin(fullPinyin);
+        } catch (const std::exception &) {
+            return {0.0, false};
+        }
+        encodedView = std::string_view(encodedStorage.data(), encodedStorage.size());
     }
     // 单字不加系统词典加分：libime 语言模型对单字 unigram 的原生排序
     // 更可靠（如 de→的、a→啊），sc.dict 的离散权重（0=中性、负=加权）
@@ -57,15 +68,9 @@ DictBonusResult dictionaryBonus(const libime::PinyinDictionary &dictionary,
     // 用户手动收录的单字仍然可以上位。
     const std::size_t phraseLength = utf8CodePointCount(phrase);
     const bool singleCharacter = phraseLength == 1;
-    std::vector<char> encoded;
-    try {
-        encoded = libime::PinyinEncoder::encodeFullPinyin(fullPinyin);
-    } catch (const std::exception &) {
-        return {0.0, false};
-    }
     std::string exactKey;
-    exactKey.reserve(encoded.size() + 1 + phrase.size());
-    exactKey.append(encoded.data(), encoded.size());
+    exactKey.reserve(encodedView.size() + 1 + phrase.size());
+    exactKey.append(encodedView);
     exactKey.push_back('!');
     exactKey.append(phrase);
 
@@ -99,8 +104,10 @@ DictBonusResult dictionaryBonus(const libime::PinyinDictionary &dictionary,
 } // namespace
 void populateCandidateFeatures(core::CandidateScore &candidate,
                                const libime::PinyinDictionary &dictionary,
-                               const CandidateFeatureContext &request) {
-    const auto dict = dictionaryBonus(dictionary, candidate.full_pinyin, candidate.text);
+                               const CandidateFeatureContext &request,
+                               std::string_view preEncodedPinyin) {
+    const auto dict = dictionaryBonus(dictionary, candidate.full_pinyin,
+                                      candidate.text, preEncodedPinyin);
     candidate.dictionary_bonus = dict.bonus;
     const auto count = utf8CodePointCount(candidate.text);
     candidate.phrase_length = count;
@@ -119,8 +126,7 @@ void populateCandidateFeatures(core::CandidateScore &candidate,
         // valid pinyin input (e.g. learned xin'xi under xunxi) must not hijack exact words.
         const bool suppressForeignLearning =
             candidate.typo_penalty >= 5.0 &&
-            core::PinyinMatchPolicy::isValidPinyinSequence(
-                core::PinyinMatchPolicy::canonical(request.input));
+            request.inputIsValidPinyinSequence;
         candidate.learning_boost = suppressForeignLearning
             ? 0.0
             : request.learning->boostAt(

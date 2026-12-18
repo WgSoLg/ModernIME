@@ -565,6 +565,16 @@ ResourceChange PinyinSharedResources::reloadUserDictionary() {
 
 void PinyinSharedResources::requestDictionaryPackRefresh() {
     if (pendingPackRefresh_.valid()) return;
+    if (retiredPackResources_.empty() && retiredPinyinEngines_.empty()) {
+        try {
+            if (packDirectoryStamp(dictionaryPacksPath_, bundledDictionaryPacksPath_) ==
+                dictionaryPackStamp_) {
+                return;
+            }
+        } catch (const std::exception &) {
+            return;
+        }
+    }
     auto paths = enginePaths_;
     paths.dictionaryPacks = dictionaryPacksPath_.string();
     paths.bundledDictionaryPacks = bundledDictionaryPacksPath_.string();

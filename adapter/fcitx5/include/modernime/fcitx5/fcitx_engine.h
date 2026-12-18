@@ -337,6 +337,8 @@ private:
 struct FcitxEngineResources final {
     std::shared_ptr<const core::ComponentLookup> componentLookup;
     std::shared_ptr<const core::CandidateFilterIndex> candidateFilter;
+    std::function<std::shared_ptr<const core::ComponentLookup>()> componentLookupLoader;
+    std::function<std::shared_ptr<const core::CandidateFilterIndex>()> candidateFilterLoader;
     std::function<std::uint64_t(std::string_view, bool)> clipboardFavoriteHandler;
 #ifdef MODERNIME_HAS_LIBIME_PINYIN
     std::shared_ptr<pinyin::PinyinCandidateProvider::SharedResources> pinyin;
@@ -523,13 +525,18 @@ private:
     ModernIMEInputMethod(fcitx::AddonManager *manager,
                          const core::SettingsLoadResult &initResult);
     void pollClipboard();
+    void wakeClipboardPolling();
     void consumeClipboardSnapshot();
     FcitxInputContextState *focusedActiveState() const;
     void pollFileChanges();
+    void setupInotify();
+    void refreshInotifyWatches();
+    void handleInotifyEvents();
     void observeCompatibility(fcitx::InputContext *context);
     void rememberAppMode(fcitx::InputContext *context);
     bool appStartsInChinese(fcitx::InputContext *context) const;
-    void ensureAuxResources();
+    std::shared_ptr<const core::ComponentLookup> ensureComponentLookup();
+    std::shared_ptr<const core::CandidateFilterIndex> ensureCandidateFilterIndex();
 #ifdef MODERNIME_HAS_LIBIME_PINYIN
     // 阻塞等待后台词典预热完成并落地 resources_.pinyin；fcitx5 事件循环
     // 串行调用本引擎，主线程内无需加锁。加载失败仅记录日志，保持空资源，
@@ -549,8 +556,17 @@ private:
     std::string lastHistoryError_;
     std::unique_ptr<fcitx::HandlerTableEntryBase> surroundingWatcher_;
     std::unique_ptr<fcitx::HandlerTableEntryBase> clipboardCapabilityWatcher_;
+    std::unique_ptr<fcitx::HandlerTableEntryBase> focusInWatcher_;
     std::unique_ptr<fcitx::EventSourceTime> clipboardTimer_;
+    bool clipboardPollingBackedOff_ = false;
+    core::SettingsFileStamp clipboardHistoryStamp_{};
+    core::SettingsFileStamp clipboardFavoritesStamp_{};
+    bool clipboardFilesDirty_ = false;
+    bool clipboardInitialReady_ = false;
     std::unique_ptr<fcitx::EventSourceTime> fileTimer_;
+    int inotifyFd_ = -1;
+    std::vector<int> inotifyWatches_;
+    std::unique_ptr<fcitx::EventSourceIO> inotifySource_;
     core::SettingsFileStamp settingsStamp_{};
     core::SettingsFileStamp userDictionaryStamp_{};
     core::SettingsApplicationVersion appliedVersion_{};
@@ -568,9 +584,7 @@ private:
     std::shared_ptr<ReadyNotificationEndpoint> readyEndpoint_;
     std::shared_ptr<ReadyNotificationEndpoint> clipboardEndpoint_;
     FcitxEngineResources resources_;
-    std::future<std::shared_ptr<const core::ComponentLookup>> componentLookupFuture_;
-    std::future<std::shared_ptr<const core::CandidateFilterIndex>> candidateFilterFuture_;
-    bool auxResourcesResolved_ = false;
+    std::shared_ptr<bool> auxOwnerAlive_ = std::make_shared<bool>(true);
     std::shared_ptr<core::InputCompatibilityTracker> compatibility_ = std::make_shared<core::InputCompatibilityTracker>();
     bool maintenanceActive_ = false;
 #ifdef MODERNIME_HAS_LIBIME_PINYIN

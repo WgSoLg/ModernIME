@@ -14,10 +14,12 @@ struct CandidateFeatureContext final {
     std::int64_t nowMs = 0;
     std::string_view before;
     std::string_view after;
+    bool inputIsValidPinyinSequence = false;
 };
 void populateCandidateFeatures(core::CandidateScore &candidate,
                                const libime::PinyinDictionary &dictionary,
-                               const CandidateFeatureContext &request);
+                               const CandidateFeatureContext &request,
+                               std::string_view preEncodedPinyin = {});
 bool isDictionaryLexicalPhrase(const libime::PinyinDictionary &dictionary,
                                std::string_view fullPinyin,
                                std::string_view phrase);

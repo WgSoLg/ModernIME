@@ -1,10 +1,10 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace modernime::core {
@@ -27,7 +27,21 @@ public:
     const std::string &loadError() const noexcept;
 
 private:
-    std::unordered_map<std::string, std::vector<ComponentCandidate>> index_;
+    struct Entry {
+        std::uint32_t keyOff = 0;
+        std::uint32_t textOff = 0;
+        std::uint32_t compOff = 0;
+        std::uint16_t keyLen = 0;
+        std::uint16_t textLen = 0;
+        std::uint16_t compLen = 0;
+    };
+
+    std::string_view view(std::uint32_t off, std::uint16_t len) const noexcept {
+        return std::string_view(pool_).substr(off, len);
+    }
+
+    std::string pool_;
+    std::vector<Entry> entries_;
     std::string loadError_;
 };
 

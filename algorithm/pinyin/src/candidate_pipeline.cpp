@@ -12,6 +12,7 @@
 #include <unordered_set>
 
 #include <libime/pinyin/pinyincontext.h>
+#include <libime/pinyin/pinyindecoder.h>
 #include <libime/pinyin/pinyindictionary.h>
 
 #include <algorithm>
@@ -110,6 +111,7 @@ CandidatePipelineResult buildCandidatePipeline(
     struct NativeCandidateEntry {
         std::string text;
         std::string full_pinyin;
+        std::string encoded_pinyin;
         float decoder_score = 0.0F;
         double language_context_bonus = 0.0;
         int match_priority = 0;
@@ -131,6 +133,10 @@ CandidatePipelineResult buildCandidatePipeline(
         if (!consumed) continue;
         entry.consumed = *consumed;
         entry.decoder_score = nativeCandidates[index].score();
+        for (const auto *node : nativeCandidates[index].sentence()) {
+            const auto &part = static_cast<const libime::PinyinLatticeNode *>(node)->encodedPinyin();
+            entry.encoded_pinyin.append(part);
+        }
         if (contextDecoder) entry.language_context_bonus = contextDecoder->gain(nativeCandidates[index]);
         if (shuangpin != nullptr) {
             const auto match = shuangpin->match(entry.full_pinyin);
@@ -168,6 +174,8 @@ CandidatePipelineResult buildCandidatePipeline(
     }
 
     result.scored.reserve(scoreLimit + 16);
+    std::vector<std::string> preEncodedPinyins;
+    preEncodedPinyins.reserve(scoreLimit + 16);
     std::unordered_set<std::string> seenKeys;
     seenKeys.reserve(scoreLimit + 16);
     std::unordered_set<std::string> seenWords;
@@ -184,6 +192,7 @@ CandidatePipelineResult buildCandidatePipeline(
         if (shuangpin != nullptr) candidate.decoded_match_priority = entry.match_priority;
         seenKeys.insert(spanKey(candidate.text, candidate.full_pinyin, entry.consumed));
         seenWords.insert(core::candidateOrderKey(candidate.text, candidate.full_pinyin));
+        preEncodedPinyins.push_back(std::move(entry.encoded_pinyin));
         result.scored.push_back(std::move(candidate));
     }
 
@@ -551,10 +560,16 @@ CandidatePipelineResult buildCandidatePipeline(
       }
     }
 
+    const bool inputIsValidPinyin =
+        core::PinyinMatchPolicy::isValidPinyinSequence(
+            core::PinyinMatchPolicy::canonical(context.userInput()));
     const CandidateFeatureContext request{context.userInput(), learning, recentChoices,
-                                          nowMs, contextBefore, contextAfter};
-    for (auto &candidate : result.scored) {
-        populateCandidateFeatures(candidate, dictionary, request);
+                                          nowMs, contextBefore, contextAfter,
+                                          inputIsValidPinyin};
+    for (std::size_t i = 0; i < result.scored.size(); ++i) {
+        const std::string_view preEncoded =
+            i < preEncodedPinyins.size() ? std::string_view(preEncodedPinyins[i]) : std::string_view{};
+        populateCandidateFeatures(result.scored[i], dictionary, request, preEncoded);
     }
     // Prevent an obscure 3+ syllable zero-cost SystemDict entry (e.g. "签赌案"
     // under "qian'du'an") from using the phraseLength>=3 curatedDictionaryBonus
