@@ -995,7 +995,7 @@ jobs:
           assert allowed_fprs, "No valid 40-hex fingerprints found in KEY-FINGERPRINTS.txt"
 
           key_info = subprocess.check_output(
-              ["gpg", "--batch", "--with-colons", "--import-options", "show-only", "--import", str(assets_dir / "RPM-GPG-KEY-modernime")],
+              ["gpg", "--batch", "--with-colons", "--import-options", "show-only", "--import", str(rpm_repo / "RPM-GPG-KEY-modernime")],
               text=True,
           )
           if re.search(r"modernime\.invalid|Ephemeral", key_info, re.IGNORECASE):
