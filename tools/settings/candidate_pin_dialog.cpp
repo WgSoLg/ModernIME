@@ -62,7 +62,7 @@ struct PinDialog {
     unsigned generation = 0;
     bool busy = false;
     std::size_t limit = 32;
-    core::PinyinScheme currentScheme() const { return core::kPinyinSchemes[std::clamp(settingsChoiceActive(scheme), 0, 2)].scheme; }
+    core::PinyinScheme currentScheme() const { return core::kPinyinSchemes[std::clamp(settingsChoiceActive(scheme), 0, static_cast<int>(core::kPinyinSchemes.size()) - 1)].scheme; }
     bool sameScope(const core::CandidatePin &a, const core::CandidatePin &b) const { return a.scheme == b.scheme && a.input == b.input; }
     void ruleSelection() {
         const bool selected = selection(rules).has_value(); gtk_widget_set_sensitive(edit, selected); gtk_widget_set_sensitive(remove, selected);
@@ -172,7 +172,9 @@ GtkWidget *createCandidatePinDialog(GtkWindow *parent, const core::ModernIMESett
     auto *o = new PinDialog; o->settings = settings; o->accept = std::move(accept);
     o->dialog = gtk_dialog_new_with_buttons("候选置顶规则", parent, static_cast<GtkDialogFlags>(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT),
         "取消", GTK_RESPONSE_CANCEL, "使用这些规则", GTK_RESPONSE_ACCEPT, nullptr);
-    auto *dialog = o->dialog; gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "modernime-settings");
+    auto *dialog = o->dialog;
+    gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "modernime-settings");
+    gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "modernime-dialog");
     setDialogResponseAccessibility(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL, "取消", "保留原来的置顶规则");
     setDialogResponseAccessibility(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT, "使用这些规则", "写入设置草稿，仍需在主窗口保存");
     gtk_style_context_add_class(gtk_widget_get_style_context(

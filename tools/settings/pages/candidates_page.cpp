@@ -357,6 +357,13 @@ private:
 
         gtk_container_add(GTK_CONTAINER(sandboxPopover), box);
         gtk_widget_show_all(box);
+        g_signal_connect_object(sandboxPopover, "map", G_CALLBACK(+[](GtkWidget *, gpointer entryPtr) {
+            g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, +[](gpointer target) -> gboolean {
+                auto *entry = GTK_WIDGET(target);
+                if (gtk_widget_get_mapped(entry)) gtk_widget_grab_focus(entry);
+                return G_SOURCE_REMOVE;
+            }, g_object_ref(entryPtr), g_object_unref);
+        }), sandboxEntry, G_CONNECT_AFTER);
         gtk_menu_button_set_popover(GTK_MENU_BUTTON(sandboxTrigger), sandboxPopover);
     }
 
@@ -743,7 +750,7 @@ private:
 
         const bool animate = previewInitialized && !fontChanged && previewSample == example &&
             gtk_widget_get_mapped(candidatePreview) && previewAnimationsEnabled();
-        if (previewTick != 0) advancePreview(g_get_monotonic_time());
+        if (previewTick != 0) advancePreview(previewNow());
         previewFromLayout = displayedLayout;
         previewFromStyle = displayedStyle;
         previewFromWidth = displayedCanvasWidth;
@@ -786,7 +793,7 @@ private:
         cairo_surface_destroy(surface);
         previewInitialized = true;
         if (animate) {
-            previewStarted = g_get_monotonic_time();
+            previewStarted = previewNow();
             previewDuration = previewFromStyle.panelRadius != renderStyle.panelRadius ||
                 previewFromStyle.selectedRadius != renderStyle.selectedRadius ? 220000 : 180000;
             if (previewTick == 0)
@@ -808,6 +815,11 @@ private:
         }
         setAccessibleWidgetText(candidatePreview, "候选栏预览", accessibleCandidates);
         gtk_widget_queue_draw(candidatePreview);
+    }
+
+    gint64 previewNow() const {
+        auto *clock = candidatePreview ? gtk_widget_get_frame_clock(candidatePreview) : nullptr;
+        return clock ? gdk_frame_clock_get_frame_time(clock) : g_get_monotonic_time();
     }
 
     bool previewAnimationsEnabled() const {
@@ -948,7 +960,10 @@ private:
     core::ModernIMESettings controlSettings() const {
         auto settings = model.settings();
         settings.syncCandidateTheme = gtk_switch_get_active(GTK_SWITCH(syncCandidateTheme));
-        settings.candidatePageSize = settingsChoiceActive(candidatePageSize) + core::kMinimumCandidatePageSize;
+        const int pageSizeIndex = settingsChoiceActive(candidatePageSize);
+        if (pageSizeIndex >= 0) {
+            settings.candidatePageSize = pageSizeIndex + core::kMinimumCandidatePageSize;
+        }
         settings.candidateFontSize = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(candidateFontSize));
         if (auto *font = gtk_font_chooser_get_font_desc(GTK_FONT_CHOOSER(candidateFontFamily))) {
             if (const auto *family = pango_font_description_get_family(font)) settings.candidateFontFamily = family;

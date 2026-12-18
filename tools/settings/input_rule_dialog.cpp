@@ -22,6 +22,7 @@ GtkWidget *description(const char *text) {
 }
 void styleDialog(GtkWidget *dialog) {
     gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "modernime-settings");
+    gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "modernime-dialog");
     setDialogResponseAccessibility(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL, "取消", "放弃本次弹窗修改");
     setDialogResponseAccessibility(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT, {}, "确认本次规则草稿");
     gtk_style_context_add_class(gtk_widget_get_style_context(

@@ -211,6 +211,7 @@ public:
     void startRecording() {
         isRecording = true;
         addStyleClass(toggleKey, "recording");
+        gtk_widget_grab_focus(toggleKey);
         gtk_button_set_label(GTK_BUTTON(toggleKey), "请按快捷键…");
         gtk_widget_set_tooltip_text(toggleKey, "请在键盘上按下目标快捷键组合，按 Esc 取消");
     }
@@ -258,18 +259,31 @@ public:
         auto *impl = static_cast<Impl *>(data);
         if (!impl->isRecording) return GDK_EVENT_PROPAGATE;
         if (isModifierKey(event->keyval)) {
+            guint releasedMask = 0;
             std::string modName;
             switch (event->keyval) {
-            case GDK_KEY_Shift_L: modName = "Shift_L"; break;
-            case GDK_KEY_Shift_R: modName = "Shift_R"; break;
-            case GDK_KEY_Control_L: modName = "Control_L"; break;
-            case GDK_KEY_Control_R: modName = "Control_R"; break;
+            case GDK_KEY_Shift_L: modName = "Shift_L"; releasedMask = GDK_SHIFT_MASK; break;
+            case GDK_KEY_Shift_R: modName = "Shift_R"; releasedMask = GDK_SHIFT_MASK; break;
+            case GDK_KEY_Control_L: modName = "Control_L"; releasedMask = GDK_CONTROL_MASK; break;
+            case GDK_KEY_Control_R: modName = "Control_R"; releasedMask = GDK_CONTROL_MASK; break;
+            case GDK_KEY_Alt_L:
+            case GDK_KEY_Alt_R: releasedMask = GDK_MOD1_MASK; break;
+            case GDK_KEY_Super_L:
+            case GDK_KEY_Super_R:
+            case GDK_KEY_Meta_L:
+            case GDK_KEY_Meta_R: releasedMask = GDK_SUPER_MASK | GDK_MOD4_MASK; break;
             default: break;
             }
-            if (!modName.empty()) {
+            const guint relevantMods = GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_SHIFT_MASK | GDK_SUPER_MASK | GDK_MOD4_MASK;
+            const guint remaining = (event->state & relevantMods) & ~releasedMask;
+            if (!modName.empty() && remaining == 0) {
                 impl->stopRecording(true, modName);
                 return GDK_EVENT_STOP;
             }
+            const auto prompt = remaining != 0 ? formatModifierPrompt(0, remaining)
+                                               : std::string("请按快捷键…");
+            gtk_button_set_label(GTK_BUTTON(impl->toggleKey), prompt.c_str());
+            return GDK_EVENT_STOP;
         }
         return GDK_EVENT_PROPAGATE;
     }

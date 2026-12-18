@@ -102,6 +102,7 @@ GtkWidget *preview(GtkWindow *parent, bool component) {
         static_cast<GtkDialogFlags>(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT), "关闭", GTK_RESPONSE_CLOSE, nullptr);
     setDialogResponseAccessibility(GTK_DIALOG(dialog), GTK_RESPONSE_CLOSE, "关闭", "关闭试用窗口，不修改设置");
     gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "modernime-settings");
+    gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "modernime-dialog");
     gtk_window_set_default_size(GTK_WINDOW(dialog), 590, component ? 440 : 270);
     auto *body = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
     gtk_container_set_border_width(GTK_CONTAINER(body), 20); gtk_box_set_spacing(GTK_BOX(body), 12);
@@ -126,6 +127,21 @@ GtkWidget *preview(GtkWindow *parent, bool component) {
         gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
         gtk_container_add(GTK_CONTAINER(scroll), owner->results);
         gtk_box_pack_start(GTK_BOX(body), scroll, TRUE, TRUE, 0);
+        g_signal_connect(owner->results, "row-activated", G_CALLBACK(+[](GtkTreeView *, GtkTreePath *, GtkTreeViewColumn *, gpointer p) {
+            auto &o = *static_cast<Preview *>(p);
+            GtkTreeIter iter;
+            GtkTreeModel *model = nullptr;
+            if (gtk_tree_selection_get_selected(gtk_tree_view_get_selection(GTK_TREE_VIEW(o.results)), &model, &iter)) {
+                gchar *text = nullptr;
+                gtk_tree_model_get(model, &iter, 0, &text, -1);
+                if (text != nullptr && *text != '\0') {
+                    o.value = text;
+                    gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), o.value.c_str(), -1);
+                    gtk_label_set_text(GTK_LABEL(o.status), "已复制结果。");
+                }
+                g_free(text);
+            }
+        }), owner);
         g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(owner->results)), "changed", G_CALLBACK(+[](GtkTreeSelection *selection, gpointer p) {
             auto &o = *static_cast<Preview *>(p); o.value.clear(); GtkTreeIter iter; GtkTreeModel *model = nullptr;
             if (gtk_tree_selection_get_selected(selection, &model, &iter)) {
@@ -158,6 +174,12 @@ GtkWidget *preview(GtkWindow *parent, bool component) {
     gtk_box_pack_start(GTK_BOX(body), owner->details, FALSE, FALSE, 0);
     gtk_widget_set_no_show_all(owner->details, TRUE);
     g_signal_connect(owner->entry, "changed", G_CALLBACK(+[](GtkEditable *, gpointer p) { static_cast<Preview *>(p)->update(); }), owner);
+    if (!component) {
+        g_signal_connect(owner->entry, "activate", G_CALLBACK(+[](GtkEntry *, gpointer p) {
+            auto &o = *static_cast<Preview *>(p);
+            if (!o.value.empty()) gtk_button_clicked(GTK_BUTTON(o.copy));
+        }), owner);
+    }
     if (component) g_signal_connect(owner->retry, "clicked", G_CALLBACK(+[](GtkButton *, gpointer p) { static_cast<Preview *>(p)->load(); }), owner);
     g_signal_connect(owner->copy, "clicked", G_CALLBACK(+[](GtkButton *, gpointer p) {
         auto &o = *static_cast<Preview *>(p); if (o.value.empty()) return;

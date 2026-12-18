@@ -213,7 +213,7 @@ public:
         gtk_box_pack_start(GTK_BOX(searchBar), refreshButton, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(historySection), searchBar, FALSE, FALSE, 0);
         g_signal_connect(searchEntry, "search-changed", G_CALLBACK(onSearchChanged), this);
-        g_signal_connect(favoritesToggle, "toggled", G_CALLBACK(onSearchChanged), this);
+        g_signal_connect(favoritesToggle, "toggled", G_CALLBACK(onFavoritesToggled), this);
 
         historyListBox = gtk_list_box_new();
         addStyleClass(historyListBox, "modernime-clipboard-list");
@@ -410,6 +410,12 @@ public:
         self.requestSearch(true, false);
     }
 
+    static void onFavoritesToggled(GtkWidget *, gpointer data) {
+        auto &self = *static_cast<Impl *>(data);
+        gtk_popover_popdown(gtk_menu_button_get_popover(GTK_MENU_BUTTON(self.moreButton)));
+        self.requestSearch(false, false);
+    }
+
     void requestSearch(bool debounce, bool shouldNotify) {
         if (!widgetsAlive) return;
         if (searchSourceId != 0) {
@@ -426,7 +432,7 @@ public:
         updateHistoryActionState();
         if (debounce) {
             auto *token = new std::shared_ptr<detail::DiagnosticsLifetime<Impl>>(lifetime);
-            searchSourceId = g_timeout_add_full(G_PRIORITY_DEFAULT, 120,
+            searchSourceId = g_timeout_add_full(G_PRIORITY_DEFAULT, 40,
                 +[](gpointer data) -> gboolean {
                     const auto &life = *static_cast<std::shared_ptr<detail::DiagnosticsLifetime<Impl>> *>(data);
                     life->withOwner([](Impl &owner) {
@@ -924,8 +930,11 @@ private:
                         gtk_revealer_get_reveal_child(GTK_REVEALER(preview))) {
                         const bool truncated = g_object_get_data(
                             G_OBJECT(button), "clipboard-preview-truncated") != nullptr;
-                        gtk_widget_set_visible(GTK_WIDGET(button), truncated ||
-                            pango_layout_is_ellipsized(gtk_label_get_layout(GTK_LABEL(label))));
+                        const bool shouldShow = truncated ||
+                            pango_layout_is_ellipsized(gtk_label_get_layout(GTK_LABEL(label)));
+                        if (gtk_widget_get_visible(GTK_WIDGET(button)) != shouldShow) {
+                            gtk_widget_set_visible(GTK_WIDGET(button), shouldShow);
+                        }
                     }
                 }), toggleBtn, GConnectFlags(0));
             gtk_box_pack_start(GTK_BOX(header), toggleBtn, FALSE, FALSE, 0);

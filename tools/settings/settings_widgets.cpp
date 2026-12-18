@@ -2777,6 +2777,57 @@ GtkWidget *createEmptyState(std::string_view title,
     return stateGuard.release();
 }
 
+namespace {
+
+void scrollWidgetIntoViewNow(GtkWidget *widget) {
+    if (widget == nullptr || !gtk_widget_get_mapped(widget)) return;
+    auto *scrolled = gtk_widget_get_ancestor(widget, GTK_TYPE_SCROLLED_WINDOW);
+    if (scrolled == nullptr) return;
+    auto *viewport = gtk_bin_get_child(GTK_BIN(scrolled));
+    auto *adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scrolled));
+    if (viewport == nullptr || adjustment == nullptr) return;
+    const double page = gtk_adjustment_get_page_size(adjustment);
+    int x = 0, y = 0;
+    if (page <= 0 || !gtk_widget_translate_coordinates(widget, viewport, 0, 0, &x, &y)) return;
+    const double value = gtk_adjustment_get_value(adjustment);
+    const double height = static_cast<double>(gtk_widget_get_allocated_height(widget));
+    const double top = value + static_cast<double>(y) - 12.0;
+    const double bottom = value + static_cast<double>(y) + height + 16.0;
+    if (top >= value && bottom <= value + page) return;
+    double next = value;
+    if (bottom - top > page || top < value) next = top;
+    else next = bottom - page;
+    const double lower = gtk_adjustment_get_lower(adjustment);
+    const double upper = gtk_adjustment_get_upper(adjustment);
+    gtk_adjustment_set_value(adjustment, std::clamp(next, lower, std::max(lower, upper - page)));
+}
+
+void scheduleScrollFocusedIntoView(GtkWidget *widget) {
+    if (widget == nullptr) return;
+    auto *ref = new GWeakRef;
+    g_weak_ref_init(ref, widget);
+    g_idle_add_full(
+        G_PRIORITY_DEFAULT_IDLE,
+        +[](gpointer data) -> gboolean {
+            auto *weak = static_cast<GWeakRef *>(data);
+            if (auto *target = GTK_WIDGET(g_weak_ref_get(weak))) {
+                if (gtk_widget_has_focus(target)) {
+                    scrollWidgetIntoViewNow(target);
+                }
+                g_object_unref(target);
+            }
+            return G_SOURCE_REMOVE;
+        },
+        ref,
+        +[](gpointer data) {
+            auto *weak = static_cast<GWeakRef *>(data);
+            g_weak_ref_clear(weak);
+            delete weak;
+        });
+}
+
+} // namespace
+
 bool focusWidgetOrFallback(GtkWidget *target, GtkWidget *fallback) {
     const auto focusable = [](GtkWidget *widget) {
         return widget != nullptr && gtk_widget_get_visible(widget) &&
@@ -2796,6 +2847,7 @@ bool focusWidgetOrFallback(GtkWidget *target, GtkWidget *fallback) {
         focusable(target), fallbackAvailable(fallback));
     if (destination == SettingsFocusDestination::Target &&
         grabAndVerify(target)) {
+        scheduleScrollFocusedIntoView(target);
         return true;
     }
     if (fallbackAvailable(fallback)) {
@@ -2803,6 +2855,7 @@ bool focusWidgetOrFallback(GtkWidget *target, GtkWidget *fallback) {
         addStyleClass(fallback, kSettingsFocusFallbackClass);
         if (grabAndVerify(fallback)) {
             ensureFocusFallbackCleanup(fallback);
+            scheduleScrollFocusedIntoView(fallback);
             return true;
         }
         restoreFocusFallback(fallback);

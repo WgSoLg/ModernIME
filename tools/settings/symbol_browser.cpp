@@ -124,6 +124,7 @@ GtkWidget *openSymbolBrowser(GtkWindow *parent, SettingsWindowModel &model,
         "取消", GTK_RESPONSE_CANCEL, "使用这些收藏", GTK_RESPONSE_ACCEPT, nullptr);
     target(dialog, "symbol-browser");
     gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "modernime-settings");
+    gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "modernime-dialog");
     gtk_window_set_default_size(GTK_WINDOW(dialog), 690, 680);
     setDialogResponseAccessibility(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL, "取消", "放弃弹窗内的收藏修改");
     setDialogResponseAccessibility(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT, "使用这些收藏", "将收藏写回设置草稿，仍需在主窗口保存设置");
@@ -209,6 +210,7 @@ GtkWidget *openSymbolBrowser(GtkWindow *parent, SettingsWindowModel &model,
     gtk_box_pack_start(GTK_BOX(selection), owner->status, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(body), selection, FALSE, FALSE, 0);
 
+    g_signal_connect(owner->results, "row-activated", G_CALLBACK(+[](GtkTreeView *, GtkTreePath *, GtkTreeViewColumn *, gpointer p) { static_cast<Browser *>(p)->copySelected(); }), owner);
     g_signal_connect(owner->query, "changed", G_CALLBACK(+[](GtkEditable *, gpointer p) { static_cast<Browser *>(p)->render(); }), owner);
     g_signal_connect(owner->category, "changed", G_CALLBACK(+[](GtkWidget *, gpointer p) { static_cast<Browser *>(p)->render(); }), owner);
     g_signal_connect(owner->only, "toggled", G_CALLBACK(+[](GtkToggleButton *, gpointer p) { static_cast<Browser *>(p)->render(); }), owner);

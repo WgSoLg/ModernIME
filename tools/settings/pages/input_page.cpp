@@ -55,10 +55,10 @@ struct OnboardingThemeChoice final {
 };
 
 constexpr std::array<OnboardingThemeChoice, 4> kOnboardingThemes{{
-    {core::CandidateTheme::Light, "极简白"},
-    {core::CandidateTheme::Dark, "曜石"},
-    {core::CandidateTheme::Jade, "墨玉"},
-    {core::CandidateTheme::Paper, "宣纸"},
+    {core::CandidateTheme::ClassicBlue, "经典蓝白"},
+    {core::CandidateTheme::Light, "极简黑白"},
+    {core::CandidateTheme::Jade, "清润墨玉"},
+    {core::CandidateTheme::Paper, "温润宣纸"},
 }};
 
 } // namespace
@@ -246,6 +246,13 @@ public:
 
         gtk_container_add(GTK_CONTAINER(sandboxPopover), box);
         gtk_widget_show_all(box);
+        g_signal_connect_object(sandboxPopover, "map", G_CALLBACK(+[](GtkWidget *, gpointer entryPtr) {
+            g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, +[](gpointer target) -> gboolean {
+                auto *entry = GTK_WIDGET(target);
+                if (gtk_widget_get_mapped(entry)) gtk_widget_grab_focus(entry);
+                return G_SOURCE_REMOVE;
+            }, g_object_ref(entryPtr), g_object_unref);
+        }), sandboxEntry, G_CONNECT_AFTER);
         gtk_menu_button_set_popover(GTK_MENU_BUTTON(sandboxTrigger), sandboxPopover);
     }
 
@@ -737,6 +744,7 @@ public:
         for (std::size_t i = 0; i < core::kPinyinSchemes.size(); ++i) {
             if (core::kPinyinSchemes[i].scheme == settings.pinyinScheme) {
                 setSettingsChoiceActive(pinyinScheme, static_cast<int>(i));
+                setSettingsChoiceActive(onboardingScheme, static_cast<int>(i));
             }
         }
         for (std::size_t i = 0; i < kOnboardingToggleKeys.size(); ++i) {

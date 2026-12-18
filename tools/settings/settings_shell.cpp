@@ -227,12 +227,11 @@ public:
             (target == "learning-enabled" || target == "context-learning");
         const auto visiblePage = learningBehavior ? SettingsPageId::Input : settingsNavigationOwner(page);
         const auto &definition = pageDefinition(visiblePage);
-        gtk_stack_set_visible_child_name(GTK_STACK(stack),
-                                         std::string(definition.name).c_str());
-        updateNavigation(visiblePage);
         if (page == SettingsPageId::Dictionary) dictionaryPage->showEntries();
         if (page == SettingsPageId::Learning && !learningBehavior) dictionaryPage->showLearning();
 
+        // Refresh lightweight synchronous pages before the crossfade begins
+        // so the transition never flashes stale control values.
         switch (page) {
         case SettingsPageId::Overview:
         case SettingsPageId::Input:
@@ -262,6 +261,10 @@ public:
             diagnosticsPage->refresh();
             break;
         }
+
+        gtk_stack_set_visible_child_name(GTK_STACK(stack),
+                                         std::string(definition.name).c_str());
+        updateNavigation(visiblePage);
 
         if (!target.empty()) {
             const bool focused = focusPageTarget(page, target);
@@ -317,11 +320,16 @@ private:
 
     static void onNavigate(GtkButton *, gpointer data) {
         const auto *action = static_cast<const NavigationAction *>(data);
-        // Re-selecting the current module keeps its selection and read state.
-        // Pages expose explicit refresh actions for reloading their data.
+        // Re-selecting the current module keeps its selection and read state,
+        // except returning from a nested Dictionary sub-view to the main list.
         if (g_strcmp0(gtk_stack_get_visible_child_name(GTK_STACK(action->owner->stack)),
                       pageDefinition(action->page).name.data()) == 0) {
             gtk_popover_popdown(GTK_POPOVER(action->owner->searchPopover));
+            if (action->page == SettingsPageId::Dictionary &&
+                !action->owner->dictionaryPage->isShowingEntries() &&
+                action->owner->dictionaryPage->confirmLeave()) {
+                action->owner->dictionaryPage->showEntries();
+            }
             return;
         }
         action->owner->show(action->page, {});
@@ -329,6 +337,18 @@ private:
 
     static void onSearchChanged(GtkEditable *, gpointer data) {
         static_cast<Impl *>(data)->updateSearchResults();
+    }
+
+    static void onSearchActivate(GtkEntry *, gpointer data) {
+        auto *owner = static_cast<Impl *>(data);
+        auto *children = gtk_container_get_children(GTK_CONTAINER(owner->searchResults));
+        for (auto *item = children; item != nullptr; item = item->next) {
+            if (GTK_IS_BUTTON(item->data)) {
+                gtk_button_clicked(GTK_BUTTON(item->data));
+                break;
+            }
+        }
+        g_list_free(children);
     }
 
     static void onSearchResult(GtkButton *, gpointer data) {
@@ -348,15 +368,27 @@ private:
     static gboolean onWindowKeyPress(GtkWidget *, GdkEventKey *event,
                                      gpointer data) {
         auto *owner = static_cast<Impl *>(data);
+        auto *focus = gtk_window_get_focus(GTK_WINDOW(owner->windowOwner.get()));
+        if (focus != nullptr &&
+            gtk_style_context_has_class(gtk_widget_get_style_context(focus), "recording")) {
+            return FALSE;
+        }
         const auto modifiers = event->state & gtk_accelerator_get_default_mod_mask();
         if (modifiers == GDK_CONTROL_MASK &&
             (event->keyval == GDK_KEY_f || event->keyval == GDK_KEY_F)) {
             gtk_widget_grab_focus(owner->searchEntry);
+            gtk_editable_select_region(GTK_EDITABLE(owner->searchEntry), 0, -1);
+            const auto *query = gtk_entry_get_text(GTK_ENTRY(owner->searchEntry));
+            const std::string_view queryText = query == nullptr ? "" : query;
+            if (queryText.find_first_not_of(" \t\n\r\f\v") != std::string_view::npos) {
+                owner->updateSearchResults();
+            }
             return TRUE;
         }
         if (modifiers == GDK_CONTROL_MASK &&
             (event->keyval == GDK_KEY_z || event->keyval == GDK_KEY_Z)) {
-            if (owner->undoSnapshot.has_value()) {
+            if (owner->undoSnapshot.has_value() &&
+                (focus == nullptr || (!GTK_IS_EDITABLE(focus) && !GTK_IS_TEXT_VIEW(focus)))) {
                 owner->undoDefaults();
                 return TRUE;
             }
@@ -368,10 +400,16 @@ private:
             gtk_widget_child_focus(owner->searchResults, GTK_DIR_TAB_FORWARD)) {
             return TRUE;
         }
-        if (modifiers == 0 && event->keyval == GDK_KEY_Escape &&
-            gtk_widget_get_visible(owner->searchPopover)) {
-            gtk_popover_popdown(GTK_POPOVER(owner->searchPopover));
-            return TRUE;
+        if (modifiers == 0 && event->keyval == GDK_KEY_Escape) {
+            if (gtk_widget_get_visible(owner->searchPopover)) {
+                gtk_popover_popdown(GTK_POPOVER(owner->searchPopover));
+                return TRUE;
+            }
+            if (focus == owner->searchEntry &&
+                gtk_entry_get_text_length(GTK_ENTRY(owner->searchEntry)) > 0) {
+                gtk_entry_set_text(GTK_ENTRY(owner->searchEntry), "");
+                return TRUE;
+            }
         }
         return FALSE;
     }
@@ -420,6 +458,7 @@ private:
             gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
         auto *root = rootGuard.get();
         auto *overlay = gtk_overlay_new();
+        overlayWidget = overlay;
         gtk_container_add(GTK_CONTAINER(windowOwner.get()), overlay);
         gtk_container_add(GTK_CONTAINER(overlay), root);
         rootGuard.release();
@@ -500,6 +539,8 @@ private:
         // signal could reopen suggestions after Escape or a focus change.
         g_signal_connect(searchEntry, "changed",
                          G_CALLBACK(onSearchChanged), this);
+        g_signal_connect(searchEntry, "activate",
+                         G_CALLBACK(onSearchActivate), this);
         g_signal_connect(windowOwner.get(), "set-focus",
                          G_CALLBACK(+[](GtkWindow *, GtkWidget *focus, gpointer data) {
                              auto *owner = static_cast<Impl *>(data);
@@ -569,7 +610,7 @@ private:
         addStyleClass(stack, "modernime-page-stack");
         gtk_stack_set_transition_type(GTK_STACK(stack),
                                       GTK_STACK_TRANSITION_TYPE_CROSSFADE);
-        gtk_stack_set_transition_duration(GTK_STACK(stack), 150);
+        gtk_stack_set_transition_duration(GTK_STACK(stack), 110);
 
         const auto notify = [this](std::string message) {
             onPageMessage(std::move(message));
@@ -736,15 +777,19 @@ private:
             gtk_box_pack_start(GTK_BOX(searchResults), hint, FALSE, FALSE, 0);
         }
 
+        constexpr std::size_t kMaxSearchResults = 20;
         const auto count = results.size();
+        const auto rendered = std::min(count, kMaxSearchResults);
         if (count) {
-            const auto text = std::to_string(count) + " 个结果";
+            const auto text = count > kMaxSearchResults
+                ? "共 " + std::to_string(count) + " 个结果，显示前 " + std::to_string(rendered) + " 项"
+                : std::to_string(count) + " 个结果";
             auto *summary = gtk_label_new(text.c_str());
             gtk_label_set_xalign(GTK_LABEL(summary), 0);
             addStyleClass(summary, "modernime-description");
             gtk_box_pack_start(GTK_BOX(searchResults), summary, FALSE, FALSE, 0);
         }
-        for (std::size_t index = 0; index < count; ++index) {
+        for (std::size_t index = 0; index < rendered; ++index) {
             const auto &entry = results[index];
             auto *button = gtk_button_new();
             gtk_button_set_relief(GTK_BUTTON(button), GTK_RELIEF_NONE);
@@ -764,6 +809,16 @@ private:
             gtk_box_pack_start(GTK_BOX(content), description, FALSE, FALSE, 0);
             gtk_container_add(GTK_CONTAINER(button), content);
             gtk_box_pack_start(GTK_BOX(searchResults), button, FALSE, FALSE, 0);
+            if (index == 0) {
+                g_signal_connect(button, "key-press-event",
+                    G_CALLBACK(+[](GtkWidget *, GdkEventKey *event, gpointer data) -> gboolean {
+                        if (event->keyval == GDK_KEY_Up) {
+                            gtk_widget_grab_focus(static_cast<Impl *>(data)->searchEntry);
+                            return TRUE;
+                        }
+                        return FALSE;
+                    }), this);
+            }
             g_signal_connect_data(
                 button, "clicked", G_CALLBACK(onSearchResult),
                 new SearchAction{this, entry}, destroySearchAction,
@@ -846,6 +901,11 @@ private:
         else if (tone == ToastTone::Error) addStyleClass(toastBox, "error");
 
         pendingToastAction = action;
+        if (overlayWidget != nullptr) {
+            gtk_overlay_set_overlay_pass_through(
+                GTK_OVERLAY(overlayWidget), toastBox,
+                action == ToastAction::None ? TRUE : FALSE);
+        }
         if (toastActionButton) {
             if (action != ToastAction::None && !actionLabel.empty()) {
                 gtk_button_set_label(GTK_BUTTON(toastActionButton), std::string(actionLabel).c_str());
@@ -921,6 +981,9 @@ private:
         if (!model.dirty()) {
             cancelAutoSave();
             return;
+        }
+        if (!pendingDefaultsToast && !restoringTheme) {
+            undoSnapshot.reset();
         }
         const auto validation = model.validation();
         if (!validation.valid) {
@@ -1235,6 +1298,7 @@ private:
     ToastAction pendingToastAction = ToastAction::None;
 
     GtkWidget *stack = nullptr;
+    GtkWidget *overlayWidget = nullptr;
     GtkWidget *navigationBox = nullptr;
     GtkWidget *searchEntry = nullptr;
     GtkWidget *searchPopover = nullptr;

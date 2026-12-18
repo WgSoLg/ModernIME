@@ -346,9 +346,9 @@ public:
         gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(dictionaryView), TRUE);
         gtk_tree_view_set_enable_search(GTK_TREE_VIEW(dictionaryView), FALSE);
         setAccessibleWidgetText(dictionaryView, "个人词典词条列表",
-                                "选择词条后可以编辑或删除");
+                                "选择词条后编辑或删除，双击编辑，Delete 删除");
         gtk_widget_set_tooltip_text(dictionaryView,
-                                    "选择词条后可以编辑或删除");
+                                    "选择词条后编辑或删除，双击编辑，Delete 删除");
         for (const auto &column : {std::pair<const char *, int>{"词条", 1}, {"拼音", 0}}) {
             auto *renderer = gtk_cell_renderer_text_new();
             g_object_set(renderer, "ellipsize", PANGO_ELLIPSIZE_END, nullptr);
@@ -443,6 +443,21 @@ public:
         g_signal_connect(deleteButton, "clicked", G_CALLBACK(onDelete), this);
         g_signal_connect(importButton, "clicked", G_CALLBACK(onImport), this);
         g_signal_connect(exportButton, "clicked", G_CALLBACK(onExport), this);
+        g_signal_connect(dictionaryView, "row-activated", G_CALLBACK(+[](GtkTreeView *, GtkTreePath *, GtkTreeViewColumn *, gpointer data) {
+            auto *impl = static_cast<Impl *>(data);
+            if (impl->canMutateDictionary() && impl->selectedIndex().has_value()) {
+                onEdit(nullptr, impl);
+            }
+        }), this);
+        g_signal_connect(dictionaryView, "key-press-event", G_CALLBACK(+[](GtkWidget *, GdkEventKey *event, gpointer data) -> gboolean {
+            if (event->keyval != GDK_KEY_Delete) return GDK_EVENT_PROPAGATE;
+            auto *impl = static_cast<Impl *>(data);
+            if (impl->canMutateDictionary() && impl->selectedIndex().has_value()) {
+                onDelete(nullptr, impl);
+                return GDK_EVENT_STOP;
+            }
+            return GDK_EVENT_PROPAGATE;
+        }), this);
         g_signal_connect(dictionarySearch, "search-changed",
                          G_CALLBACK(onSearchChanged), this);
 
@@ -1635,6 +1650,7 @@ void DictionaryPage::setLearningPage(GtkWidget *page, std::function<void()> refr
     impl_->setLearningPage(page, std::move(refresh), std::move(focus));
 }
 void DictionaryPage::showEntries() { impl_->showEntries(); }
+bool DictionaryPage::isShowingEntries() const { return impl_->visibleView("dictionary"); }
 void DictionaryPage::showLearning() { impl_->showLearning(); }
 void DictionaryPage::setStateChanged(std::function<void()> changed) { impl_->setStateChanged(std::move(changed)); }
 

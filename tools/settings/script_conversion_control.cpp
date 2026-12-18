@@ -73,7 +73,7 @@ public:
     GCancellable *cancel = g_cancellable_new();
     unsigned generation = 0;
     guint timer = 0;
-    bool busy = false, known = false, traditional = false, updating = false;
+    bool busy = false, passiveBusy = false, known = false, traditional = false, updating = false;
 
     Impl() {
         life->owner = this;
@@ -119,9 +119,9 @@ public:
         g_signal_connect(retry, "clicked", G_CALLBACK(+[](GtkButton *, gpointer p) { static_cast<Impl *>(p)->run(); }), this);
         g_signal_connect(configure, "clicked", G_CALLBACK(+[](GtkButton *, gpointer p) { static_cast<Impl *>(p)->run({}, true); }), this);
         g_signal_connect(root, "map", G_CALLBACK(+[](GtkWidget *, gpointer p) {
-            auto &self = *static_cast<Impl *>(p); self.run();
-            if (!self.timer) self.timer = g_timeout_add(1500, +[](gpointer p) -> gboolean {
-                auto &owner = *static_cast<Impl *>(p); if (!owner.busy) owner.run(); return G_SOURCE_CONTINUE;
+            auto &self = *static_cast<Impl *>(p); self.run({}, false, false);
+            if (!self.timer) self.timer = g_timeout_add(4000, +[](gpointer p) -> gboolean {
+                auto &owner = *static_cast<Impl *>(p); if (!owner.busy && !owner.passiveBusy) owner.run({}, false, true); return G_SOURCE_CONTINUE;
             }, &self);
         }), this);
         g_signal_connect(root, "unmap", G_CALLBACK(+[](GtkWidget *, gpointer p) {
@@ -139,10 +139,16 @@ public:
             for (auto *widget : {control, retry, configure}) g_signal_handlers_disconnect_by_data(widget, this);
         }
     }
-    void run(std::optional<bool> desired = {}, bool openConfiguration = false) {
-        if (busy || !root) return;
-        busy = true; ++generation;
-        gtk_widget_set_sensitive(control, FALSE); gtk_widget_set_sensitive(retry, FALSE); gtk_widget_set_sensitive(configure, FALSE);
+    void run(std::optional<bool> desired = {}, bool openConfiguration = false, bool silentPoll = false) {
+        if (!root) return;
+        const bool isPassive = silentPoll && !desired && !openConfiguration;
+        if (busy || (passiveBusy && isPassive)) return;
+        passiveBusy = isPassive;
+        if (!isPassive) {
+            busy = true;
+            gtk_widget_set_sensitive(control, FALSE); gtk_widget_set_sensitive(retry, FALSE); gtk_widget_set_sensitive(configure, FALSE);
+        }
+        ++generation;
         if (desired) gtk_label_set_text(GTK_LABEL(status), "正在切换…");
         auto *task = g_task_new(nullptr, cancel, +[](GObject *, GAsyncResult *result, gpointer) {
             auto *work = static_cast<Work *>(g_task_get_task_data(G_TASK(result)));
@@ -190,6 +196,7 @@ public:
     }
     void complete(const Work &work) {
         busy = false;
+        passiveBusy = false;
         known = work.error.empty() && !work.configure;
         updating = true;
         if (known) traditional = work.traditional;
