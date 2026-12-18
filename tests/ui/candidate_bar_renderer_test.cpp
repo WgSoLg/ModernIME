@@ -69,8 +69,8 @@ int main() {
                    style.candidateText.size == 19.0 &&
                    style.preeditText.size == 20.0,
                "reference typography follows the design proportions");
-    assertTrue(style.selected.red == 0.094 && style.selected.green == 0.094 &&
-                   style.selected.blue == 0.106,
+    assertTrue(style.selected.red == 0.106 && style.selected.green == 0.388 &&
+                   style.selected.blue == 0.839,
                "selected color matches the design");
     modernime::ui::CandidateBarRenderer::render(surface, layout, style);
 
@@ -192,7 +192,7 @@ int main() {
     const auto darkStyle = modernime::ui::RenderStyle::fromSettings(settings);
     const auto compactMetrics = modernime::ui::CandidateBarMetrics::fromSettings(settings);
     assertTrue(darkStyle.panel.red < darkStyle.text.red &&
-                   darkStyle.selected.red > darkStyle.selectedText.red,
+                   contrast(darkStyle.selected, darkStyle.selectedText) >= 4.5,
                "dark theme keeps candidate and selected text legible");
     assertTrue(darkStyle.candidateText.family == settings.candidateFontFamily &&
                    darkStyle.clipboardText.family == settings.candidateFontFamily &&

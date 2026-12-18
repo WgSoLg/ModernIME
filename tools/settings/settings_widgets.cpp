@@ -29,20 +29,20 @@ struct ClientPalette {
 const ClientPalette &clientPalette(std::string_view key) {
     static constexpr ClientPalette palettes[]{
         {"pure", "#f4f4f5", "#ffffff", "#ffffff", "#efeff1", "#ffffff",
-         "#111113", "#71717a", "#e2e2e6", "#cfcfd6", "#18181b", "#ffffff",
-         "#18181b", "#71717a", "#f2f2f4", "#f2f2f4", "#111113", "#d4d4d8", false},
-        {"jade", "#f4f6f5", "#ffffff", "#11211b", "#ebf0ed", "#ffffff",
-         "#10211a", "#556d62", "#d8e2dd", "#c0d1c9", "#067a52", "#ffffff",
-         "#e8f3ee", "#8ba89c", "#1a3027", "#1d3b30", "#5eead4", "#2d5d4b", false},
+         "#1d2026", "#6c727f", "#e0e2e7", "#c9cdd6", "#2c3849", "#ffffff",
+         "#1d2026", "#6c727f", "#f1f2f5", "#eef0f4", "#1e2836", "#d2d8e1", false},
+        {"jade", "#f4f6f5", "#ffffff", "#142921", "#ebf0ed", "#ffffff",
+         "#10211a", "#556d62", "#d8e2dd", "#c0d1c9", "#157355", "#ffffff",
+         "#eaf4ef", "#96b8aa", "#1d382e", "#204538", "#6ee7c8", "#2f614f", false},
         {"paper", "#f2ece0", "#fbf8f1", "#e9e0cf", "#ede5d5", "#fbf8f1",
-         "#231b14", "#746656", "#dfd3be", "#cbbba0", "#bf4024", "#ffffff",
-         "#261e17", "#796a59", "#dfd4c0", "#fbf8f1", "#b5381c", "#d6c5ae", false},
+         "#231b14", "#746656", "#dfd3be", "#cbbba0", "#8c4a2b", "#ffffff",
+         "#261e17", "#796a59", "#dfd4c0", "#fbf8f1", "#854325", "#d6c5ae", false},
         {"obsidian", "#0b0c0f", "#16181f", "#121419", "#1e212b", "#1f222c",
-         "#f3f4f6", "#8c93a4", "#252935", "#383e4f", "#6ba8ff", "#091526",
-         "#e6e8ee", "#7e8494", "#1b1e26", "#1e2430", "#7ab4ff", "#2f3d57", true},
+         "#f3f4f6", "#8c93a4", "#252935", "#383e4f", "#2f6feb", "#ffffff",
+         "#e6e8ee", "#7e8494", "#1b1e26", "#1e2430", "#88b8ff", "#2f4060", true},
         {"dusk", "#13111c", "#1f1b2e", "#1a1626", "#272238", "#28233a",
-         "#f4f0fc", "#9f95bc", "#322b48", "#483f66", "#b49aff", "#16102b",
-         "#ede8fa", "#9388b0", "#241f35", "#2b2342", "#c4b0ff", "#4a3d72", true},
+         "#f4f0fc", "#9f95bc", "#322b48", "#483f66", "#6d4fd6", "#ffffff",
+         "#ede8fa", "#9388b0", "#241f35", "#2b2342", "#c4b0ff", "#4d3e7a", true},
         {"contrast", "#000000", "#121212", "#0a0a0a", "#141414", "#161616",
          "#ffffff", "#e3ebf2", "#a3b1be", "#d0dbe5", "#ffe066", "#000000",
          "#ffffff", "#e3ebf2", "#1a1a1a", "#252525", "#ffe066", "#ffe066", true},
@@ -873,9 +873,14 @@ std::string_view settingsStyles() {
             border: 1px solid transparent;
             box-shadow: none;
             color: @modernime_sidebar_ink;
+            caret-color: @modernime_sidebar_ink;
             padding: 5px 10px;
             margin-bottom: 6px;
             font-size: 13px;
+        }
+        .modernime-settings entry.modernime-search-box placeholder {
+            color: @modernime_sidebar_muted;
+            opacity: 1;
         }
         .modernime-settings entry.modernime-search-box image {
             color: @modernime_sidebar_muted;
@@ -1642,12 +1647,12 @@ std::string_view settingsStyles() {
             background-color: @modernime_inset_color;
         }
         .modernime-preview-stage.modernime-preview-stage-light {
-            background-color: #f3f5f8;
-            border-color: #d9dfe8;
+            background-color: #f2f3f5;
+            border-color: #d8dce2;
         }
         .modernime-preview-stage.modernime-preview-stage-dark {
-            background-color: #161d27;
-            border-color: #2d3a4b;
+            background-color: #181a1f;
+            border-color: #2e323c;
         }
 
         .modernime-candidate-workspace,
@@ -2343,8 +2348,8 @@ std::array<GdkRGBA, 3> settingsThemeColors(std::string_view theme) {
     if (theme == "system") {
         std::array<GdkRGBA, 3> colors{};
         gdk_rgba_parse(&colors[0], "#f4f4f5");
-        gdk_rgba_parse(&colors[1], "#121419");
-        gdk_rgba_parse(&colors[2], "#18181b");
+        gdk_rgba_parse(&colors[1], "#181b22");
+        gdk_rgba_parse(&colors[2], "#2f6feb");
         return colors;
     }
     const auto &palette = clientPalette(theme);
@@ -2436,17 +2441,17 @@ void applySettingsTheme(std::string_view theme) {
     define("warning_color", "#805800");
     define("error_color", "#b83042");
     if (resolved == "pure") {
-        define("modernime_accent_surface", "#f1f1f4");
-        define("modernime_hover_color", "#f7f7f8");
-        define("modernime_pressed_color", "#e4e4e7");
-        define("modernime_accent_hover", "#2c2c33");
-        define("modernime_accent_pressed", "#3f3f46");
+        define("modernime_accent_surface", "#eef0f4");
+        define("modernime_hover_color", "#f6f7f9");
+        define("modernime_pressed_color", "#e2e5eb");
+        define("modernime_accent_hover", "#39485e");
+        define("modernime_accent_pressed", "#212b38");
     }
     if (palette.dark) {
-        define("modernime_shadow", "#070e19");
-        define("modernime_switch_thumb", "#edf3fb");
-        define("modernime_disabled_fg", "#91a2b9");
-        define("modernime_nav_border_color", "alpha(@theme_selected_bg_color, 0.4)");
+        define("modernime_shadow", "#050608");
+        define("modernime_switch_thumb", "#ffffff");
+        define("modernime_disabled_fg", "mix(@insensitive_fg_color, @theme_base_color, 0.25)");
+        define("modernime_nav_border_color", "alpha(@theme_selected_bg_color, 0.45)");
         define("success_color", "#6bd3af");
         define("warning_color", "#efc16b");
         define("error_color", "#ff9399");
@@ -2474,6 +2479,7 @@ void applySettingsTheme(std::string_view theme) {
         css += R"css(
             .modernime-settings .modernime-section,
             .modernime-settings .modernime-preview-card,
+            .modernime-settings .modernime-preview-stage,
             popover, popover.background, menu { box-shadow: none; border-color: @borders; }
             .modernime-settings.modernime-keyboard-focus button:focus,
             .modernime-keyboard-focus popover button:focus,

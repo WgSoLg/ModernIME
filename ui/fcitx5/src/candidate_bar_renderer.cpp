@@ -89,13 +89,13 @@ void renderClipboard(RenderSurface &surface, const CandidateBarLayout &layout,
 
 RenderStyle RenderStyle::reference() {
     RenderStyle style;
-    style.shadow = {0.10, 0.14, 0.20, 0.09};
+    style.shadow = {0.08, 0.11, 0.16, 0.13};
     style.panel = {1.0, 1.0, 1.0, 0.99};
-    style.border = {0.89, 0.89, 0.91, 1.0};
-    style.selected = {0.094, 0.094, 0.106, 1.0};
-    style.text = {0.067, 0.067, 0.075, 1.0};
+    style.border = {0.839, 0.863, 0.902, 1.0};
+    style.selected = {0.106, 0.388, 0.839, 1.0};
+    style.text = {0.122, 0.141, 0.176, 1.0};
     style.selectedText = {1.0, 1.0, 1.0, 1.0};
-    style.preedit = {0.44, 0.44, 0.48, 1.0};
+    style.preedit = {0.408, 0.451, 0.522, 1.0};
     style.panelRadius = 10.0;
     style.selectedRadius = 7.0;
     style.shadowRadius = 6.0;
@@ -106,12 +106,12 @@ RenderStyle RenderStyle::reference() {
     style.candidateNumberText = {"Noto Sans CJK SC", 16.0, 400};
     style.candidateText = {"Noto Sans CJK SC", 19.0, 400};
     style.annotationText = {"Noto Sans CJK SC", 14.0, 400};
-    style.annotation = {0.44, 0.44, 0.48, 1.0};
-    style.selectedAnnotation = {0.86, 0.86, 0.88, 0.92};
+    style.annotation = {0.408, 0.451, 0.522, 1.0};
+    style.selectedAnnotation = {0.863, 0.910, 1.0, 0.94};
     style.clipboardText = {"Noto Sans CJK SC", 20.0, 400};
     style.clipboardSubmitIconText = {"Noto Sans CJK SC", 18.0, 400};
-    style.clipboardSeparator = {0.91, 0.91, 0.93, 1.0};
-    style.clipboardSubmitBackground = {0.15, 0.15, 0.17, 1.0};
+    style.clipboardSeparator = {0.894, 0.910, 0.937, 1.0};
+    style.clipboardSubmitBackground = {0.090, 0.329, 0.722, 1.0};
     style.clipboardPanelRadius = 14.0;
     style.clipboardSelectedRadius = 8.0;
     style.clipboardSubmitRadius = 7.0;
@@ -137,27 +137,28 @@ RenderStyle RenderStyle::fromSettings(const core::ModernIMESettings &settings) {
     style.annotationText.size = std::max(10, settings.candidateFontSize - 6);
     style.clipboardText.size = settings.candidateFontSize;
     style.clipboardSubmitIconText.size = std::max(12, settings.candidateFontSize - 2);
-    style.shadow = {0.0, 0.0, 0.0, 0.10};
+    style.shadow = {0.08, 0.11, 0.16, 0.13};
     if (settings.candidateTheme == core::CandidateTheme::Dark) {
-        style.panel = {0.067, 0.075, 0.094, 1.0};
-        style.border = {0.15, 0.165, 0.21, 1.0};
-        style.selected = {0.933, 0.941, 0.961, 1.0};
-        style.text = {0.953, 0.957, 0.965, 1.0};
-        style.selectedText = {0.055, 0.063, 0.082, 1.0};
-        style.preedit = style.annotation = {0.55, 0.57, 0.63, 1.0};
-        style.selectedAnnotation = {0.24, 0.26, 0.31, 1.0};
-        style.clipboardSeparator = {0.14, 0.15, 0.19, 1.0};
-        style.clipboardSubmitBackground = {0.84, 0.86, 0.90, 1.0};
+        style.shadow = {0.0, 0.0, 0.0, 0.28};
+        style.panel = {0.106, 0.114, 0.133, 1.0};
+        style.border = {0.204, 0.224, 0.267, 1.0};
+        style.selected = {0.227, 0.251, 0.302, 1.0};
+        style.text = {0.925, 0.933, 0.949, 1.0};
+        style.selectedText = {1.0, 1.0, 1.0, 1.0};
+        style.preedit = style.annotation = {0.557, 0.584, 0.639, 1.0};
+        style.selectedAnnotation = {0.816, 0.835, 0.871, 1.0};
+        style.clipboardSeparator = {0.161, 0.176, 0.212, 1.0};
+        style.clipboardSubmitBackground = {0.282, 0.310, 0.369, 1.0};
     } else if (settings.candidateTheme == core::CandidateTheme::Light) {
         style.panel = {1.0, 1.0, 1.0, 0.99};
-        style.border = {0.89, 0.89, 0.91, 1.0};
-        style.selected = {0.094, 0.094, 0.106, 1.0};
-        style.text = {0.067, 0.067, 0.075, 1.0};
+        style.border = {0.843, 0.859, 0.886, 1.0};
+        style.selected = {0.153, 0.169, 0.200, 1.0};
+        style.text = {0.114, 0.125, 0.149, 1.0};
         style.selectedText = {1.0, 1.0, 1.0, 1.0};
-        style.preedit = style.annotation = {0.44, 0.44, 0.48, 1.0};
-        style.selectedAnnotation = {0.86, 0.86, 0.88, 1.0};
-        style.clipboardSeparator = {0.91, 0.91, 0.93, 1.0};
-        style.clipboardSubmitBackground = {0.15, 0.15, 0.17, 1.0};
+        style.preedit = style.annotation = {0.424, 0.447, 0.498, 1.0};
+        style.selectedAnnotation = {0.863, 0.875, 0.898, 1.0};
+        style.clipboardSeparator = {0.902, 0.910, 0.925, 1.0};
+        style.clipboardSubmitBackground = {0.216, 0.235, 0.278, 1.0};
     }
     const auto color = [](unsigned int hex) -> Color {
         return {((hex >> 16) & 255) / 255.0, ((hex >> 8) & 255) / 255.0,
@@ -174,11 +175,16 @@ RenderStyle RenderStyle::fromSettings(const core::ModernIMESettings &settings) {
         style.clipboardSubmitBackground = style.selected;
     };
     switch (settings.candidateTheme) {
-    case core::CandidateTheme::Jade: palette(0xffffff, 0x10211a, 0x067a52, 0xffffff, 0x556d62, 0xd3e1db); break;
-    case core::CandidateTheme::Paper: palette(0xfbf8f1, 0x231b14, 0xbf4024, 0xffffff, 0x746656, 0xe2d6c2); break;
-    case core::CandidateTheme::Dusk: palette(0x171424, 0xf4f0fc, 0xb49aff, 0x16102b, 0x9f95bc, 0x332c4a); break;
-    case core::CandidateTheme::HighContrast: palette(0x090909, 0xffffff, 0xffe066, 0x111111, 0xd8d8d8, 0xeeeeee); break;
+    case core::CandidateTheme::Jade: palette(0xfcfefd, 0x172a22, 0x157355, 0xffffff, 0x5b7368, 0xc8d9d1); break;
+    case core::CandidateTheme::Paper: palette(0xfaf5eb, 0x2b2118, 0x8c4a2b, 0xfffdf9, 0x7a6b59, 0xdacdb8); break;
+    case core::CandidateTheme::Midnight: palette(0x171b24, 0xedf0f6, 0x2b5ea8, 0xf7faff, 0x8a94a8, 0x31384a); break;
+    case core::CandidateTheme::Dusk: palette(0x1d1929, 0xf1edf9, 0x5d479c, 0xfaf8ff, 0x9d93b8, 0x3a3254); break;
+    case core::CandidateTheme::HighContrast: palette(0x0a0a0a, 0xffffff, 0xffe066, 0x0a0a0a, 0xd8d8d8, 0xececec); break;
     default: break;
+    }
+    const bool dark = style.panel.red + style.panel.green + style.panel.blue < 1.5;
+    if (dark && settings.candidateTheme != core::CandidateTheme::HighContrast) {
+        style.shadow = {0.0, 0.0, 0.0, 0.28};
     }
     if (settings.candidateShape == core::CandidateShape::Square) {
         style.panelRadius = style.clipboardPanelRadius = 3.0;
@@ -199,47 +205,47 @@ RenderStyle RenderStyle::fromSettings(const core::ModernIMESettings &settings) {
         style.selectedIndex = style.selectedText;
         return style;
     }
-    const bool dark = style.panel.red + style.panel.green + style.panel.blue < 1.5;
+    const bool lightSelected = style.selected.red + style.selected.green + style.selected.blue > 1.5;
     const Color white{1, 1, 1, 1}, black{0, 0, 0, 1};
     if (settings.candidateStyle == core::CandidateStyle::Minimal) {
         const auto accent = style.selected;
         // Matte finish: one low-relief tonal selection, a precise edge, and a
         // restrained contact shadow. Simplicity retains the same craft as the
         // other materials instead of removing all surface definition.
-        style.shadow.alpha = settings.candidateShape == core::CandidateShape::Square ? 0 : (dark ? 0.16 : 0.08);
-        style.selected = mix(style.panel, accent, dark ? 0.14 : 0.08);
+        style.shadow.alpha = settings.candidateShape == core::CandidateShape::Square ? 0 : (dark ? 0.20 : 0.09);
+        style.selected = mix(style.panel, accent, dark ? 0.42 : 0.10);
         style.selected.alpha = 1;
-        style.selectedText = mix(accent, style.text, 0.30);
+        style.selectedText = dark ? mix(accent, white, 0.80) : mix(accent, style.text, 0.25);
         style.selectedAnnotation = style.selectedText;
-        style.clipboardSubmitBackground = mix(style.panel, accent, dark ? 0.18 : 0.10);
+        style.clipboardSubmitBackground = mix(style.panel, accent, dark ? 0.48 : 0.12);
         style.panel.alpha = 1;
-        style.border = mix(style.panel, style.text, dark ? 0.20 : 0.12);
+        style.border = mix(style.panel, style.text, dark ? 0.22 : 0.13);
         style.panelTop = style.panel;
         style.panelBottom = mix(style.panel, accent, dark ? 0.012 : 0.008);
-        style.borderTop = mix(style.panel, style.text, dark ? 0.26 : 0.10);
+        style.borderTop = mix(style.panel, style.text, dark ? 0.28 : 0.11);
         style.borderBottom = style.border;
         style.selectedTop = style.selectedBottom = style.selected;
-        style.selectedEdgeTop = mix(style.panel, accent, dark ? 0.25 : 0.16);
-        style.selectedEdgeBottom = mix(style.panel, accent, dark ? 0.20 : 0.12);
+        style.selectedEdgeTop = mix(style.panel, accent, dark ? 0.68 : 0.20);
+        style.selectedEdgeBottom = mix(style.panel, accent, dark ? 0.52 : 0.15);
     } else if (settings.candidateStyle == core::CandidateStyle::Textured) {
         // Frosted ceramic rather than see-through glass: the dense surface
         // protects small text, while a broad light and inset rim express depth.
         style.shadow = mix(style.panel, black, dark ? 0.80 : 0.88);
-        style.shadow.alpha = settings.candidateShape == core::CandidateShape::Square ? 0 : (dark ? 0.32 : 0.22);
+        style.shadow.alpha = settings.candidateShape == core::CandidateShape::Square ? 0 : (dark ? 0.34 : 0.22);
         style.panelTop = mix(style.panel, white, dark ? 0.035 : 0.12);
         style.panelBottom = mix(style.panel, style.selected, dark ? 0.025 : 0.045);
         style.panelLight = {1, 1, 1, dark ? 0.055 : 0.55};
         style.borderTop = mix(style.panel, white, dark ? 0.30 : 0.75);
-        style.borderBottom = mix(style.border, style.text, dark ? 0.12 : 0.08);
-        // Dark palettes have pale selections. Reverse the relief's lightness
-        // range to keep their dark foreground ink as crisp as light palettes.
-        style.selectedTop = mix(style.selected, dark ? white : black, dark ? 0.10 : 0.025);
-        style.selectedBottom = mix(style.selected, dark ? white : black, dark ? 0.025 : 0.15);
-        style.selectedLight = {1, 1, 1, dark ? 0.18 : 0.06};
+        style.borderBottom = mix(style.border, style.text, dark ? 0.14 : 0.09);
+        // Dark/saturated selection pills keep downward subtle relief so white
+        // foreground ink remains crisp; pale selection pills lift highlight gently.
+        style.selectedTop = mix(style.selected, lightSelected ? white : black, lightSelected ? 0.10 : 0.02);
+        style.selectedBottom = mix(style.selected, lightSelected ? white : black, lightSelected ? 0.025 : 0.14);
+        style.selectedLight = {1, 1, 1, lightSelected ? 0.18 : 0.05};
         style.selectedShadow = mix(style.selected, black, dark ? 0.75 : 0.70);
         style.selectedShadow.alpha = dark ? 0.28 : 0.22;
-        style.selectedEdgeTop = {1, 1, 1, dark ? 0.70 : 0.40};
-        style.selectedEdgeBottom = {1, 1, 1, dark ? 0.08 : 0.04};
+        style.selectedEdgeTop = {1, 1, 1, lightSelected ? 0.70 : 0.30};
+        style.selectedEdgeBottom = {1, 1, 1, lightSelected ? 0.08 : 0.06};
     }
     style.selectedIndex = {style.selectedText.red, style.selectedText.green,
                            style.selectedText.blue, 0.84};

@@ -16,7 +16,16 @@ namespace modernime::core {
 enum class InputMode { Chinese, English };
 enum class UnderscoreStyle { Smart, Ascii, Chinese };
 
-enum class CandidateTheme { Light, Jade, Paper, Dark, Dusk, HighContrast };
+enum class CandidateTheme {
+    ClassicBlue,
+    Light,
+    Jade,
+    Paper,
+    Dark,
+    Midnight,
+    Dusk,
+    HighContrast
+};
 enum class CandidateShape { Rounded, Square, Capsule };
 enum class CandidateStyle { Minimal, Standard, Textured };
 enum class CandidateSpacing { Compact, Standard, Spacious };
@@ -30,11 +39,13 @@ struct CandidateShapeOption { CandidateShape value; std::string_view key; std::s
 struct CandidateStyleOption { CandidateStyle value; std::string_view key; std::string_view label; };
 struct CandidateSpacingOption { CandidateSpacing value; std::string_view key; std::string_view label; };
 inline constexpr std::array kCandidateThemes{
-    CandidateThemeOption{CandidateTheme::Light, "light", "极简白"},
-    CandidateThemeOption{CandidateTheme::Jade, "jade", "墨玉"},
-    CandidateThemeOption{CandidateTheme::Paper, "paper", "宣纸"},
-    CandidateThemeOption{CandidateTheme::Dark, "dark", "曜石"},
-    CandidateThemeOption{CandidateTheme::Dusk, "dusk", "暮紫"},
+    CandidateThemeOption{CandidateTheme::ClassicBlue, "classic-blue", "经典蓝白"},
+    CandidateThemeOption{CandidateTheme::Light, "light", "极简黑白"},
+    CandidateThemeOption{CandidateTheme::Jade, "jade", "清润墨玉"},
+    CandidateThemeOption{CandidateTheme::Paper, "paper", "温润宣纸"},
+    CandidateThemeOption{CandidateTheme::Dark, "dark", "深邃黑白"},
+    CandidateThemeOption{CandidateTheme::Midnight, "midnight", "夜幕蓝"},
+    CandidateThemeOption{CandidateTheme::Dusk, "dusk", "丝绒暮紫"},
     CandidateThemeOption{CandidateTheme::HighContrast, "high-contrast", "高对比"}};
 inline constexpr std::array kCandidateShapes{
     CandidateShapeOption{CandidateShape::Rounded, "rounded", "圆润"},

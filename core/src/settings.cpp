@@ -559,14 +559,8 @@ SettingsLoadResult SettingsStore::load(const std::filesystem::path &path) {
                     parsed = true;
                 }
                 if (!parsed) {
-                    if (value == "classic-blue") {
-                        result.settings.candidateTheme = CandidateTheme::Light;
-                        parsed = true;
-                    } else if (value == "amber" || value == "rose") {
+                    if (value == "amber" || value == "rose") {
                         result.settings.candidateTheme = CandidateTheme::Paper;
-                        parsed = true;
-                    } else if (value == "midnight") {
-                        result.settings.candidateTheme = CandidateTheme::Dark;
                         parsed = true;
                     } else if (value == "lavender") {
                         result.settings.candidateTheme = CandidateTheme::Dusk;

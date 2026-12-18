@@ -170,13 +170,31 @@ void testClientThemeRoundTrip() {
     assertTrue(!modernime::core::validateSettings(shaped).valid, "unknown candidate style cannot be saved");
     {
         std::ofstream legacyTheme(path);
-        legacyTheme << "appearance.client_theme=lavender\ncandidate.theme=midnight\n";
+        legacyTheme << "appearance.client_theme=lavender\ncandidate.theme=amber\n";
     }
     const auto migrated = modernime::core::SettingsStore::load(path);
     assertTrue(migrated.diagnostics.empty(), "legacy theme keys migrate silently");
     assertTrue(migrated.settings.clientTheme == "dusk" &&
-                   migrated.settings.candidateTheme == modernime::core::CandidateTheme::Dark,
-               "legacy lavender/midnight map cleanly onto dusk/dark");
+                   migrated.settings.candidateTheme == modernime::core::CandidateTheme::Paper,
+               "legacy lavender/amber map cleanly onto dusk/paper");
+    {
+        std::ofstream classicTheme(path);
+        classicTheme << "candidate.theme=classic-blue\n";
+    }
+    const auto classicLoaded = modernime::core::SettingsStore::load(path);
+    assertTrue(classicLoaded.diagnostics.empty() &&
+                   classicLoaded.settings.candidateTheme ==
+                       modernime::core::CandidateTheme::ClassicBlue,
+               "classic-blue candidate theme loads directly");
+    {
+        std::ofstream midnightTheme(path);
+        midnightTheme << "candidate.theme=midnight\n";
+    }
+    const auto midnightLoaded = modernime::core::SettingsStore::load(path);
+    assertTrue(midnightLoaded.diagnostics.empty() &&
+                   midnightLoaded.settings.candidateTheme ==
+                       modernime::core::CandidateTheme::Midnight,
+               "midnight candidate theme loads directly");
 
     auto systemTheme = modernime::core::defaultSettings();
     systemTheme.clientTheme = "system";

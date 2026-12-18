@@ -203,7 +203,7 @@ int main(int argc, char **argv) {
             frames(230);
             assert(settings::settingsChoiceActive(theme) == 2);
         }
-        selectCandidateTheme(0);
+        selectCandidateTheme(1);
         frames(230);
         record("宣纸界面-极简白候选栏");
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(backdropLight), TRUE);

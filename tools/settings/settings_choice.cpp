@@ -1,9 +1,82 @@
 #include "modernime/settings/settings_widgets.h"
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
 namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+void roundedRectPath(cairo_t *cr, double x, double y, double width, double height, double radius) {
+    radius = std::min({radius, width / 2.0, height / 2.0});
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + width - radius, y + radius, radius, -kPi / 2.0, 0.0);
+    cairo_arc(cr, x + width - radius, y + height - radius, radius, 0.0, kPi / 2.0);
+    cairo_arc(cr, x + radius, y + height - radius, radius, kPi / 2.0, kPi);
+    cairo_arc(cr, x + radius, y + radius, radius, kPi, 3.0 * kPi / 2.0);
+    cairo_close_path(cr);
+}
+
+GdkPixbuf *renderPaletteSwatch(const std::array<GdkRGBA, 3> &colors, int width, int height) {
+    auto *canvas = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+    auto *cr = cairo_create(canvas);
+    const double w = static_cast<double>(width);
+    const double h = static_cast<double>(height);
+    const double split = std::round(w * 0.36);
+
+    cairo_save(cr);
+    roundedRectPath(cr, 0.5, 0.5, w - 1.0, h - 1.0, 4.0);
+    cairo_clip(cr);
+
+    // Left panel: sidebar color + compact active accent pill.
+    gdk_cairo_set_source_rgba(cr, &colors[0]);
+    cairo_rectangle(cr, 0.0, 0.0, split, h);
+    cairo_fill(cr);
+
+    gdk_cairo_set_source_rgba(cr, &colors[2]);
+    roundedRectPath(cr, 3.0, 4.5, std::max(4.0, split - 6.0), std::max(4.0, h * 0.24), 1.5);
+    cairo_fill(cr);
+
+    // Right panel: workspace canvas + soft card + accent and ink lines.
+    gdk_cairo_set_source_rgba(cr, &colors[1]);
+    cairo_rectangle(cr, split, 0.0, w - split, h);
+    cairo_fill(cr);
+
+    const bool darkCanvas = colors[1].red + colors[1].green + colors[1].blue < 1.4;
+    cairo_set_source_rgba(cr, darkCanvas ? 1.0 : 1.0, darkCanvas ? 1.0 : 1.0, darkCanvas ? 1.0 : 1.0,
+                          darkCanvas ? 0.09 : 0.72);
+    roundedRectPath(cr, split + 3.0, 3.5, w - split - 6.0, h - 7.0, 2.5);
+    cairo_fill(cr);
+
+    gdk_cairo_set_source_rgba(cr, &colors[2]);
+    roundedRectPath(cr, split + 6.0, std::round(h * 0.31), std::max(5.0, (w - split - 12.0) * 0.58), 2.5, 1.2);
+    cairo_fill(cr);
+
+    cairo_set_source_rgba(cr, darkCanvas ? 0.85 : 0.35, darkCanvas ? 0.88 : 0.38, darkCanvas ? 0.94 : 0.44, 0.65);
+    roundedRectPath(cr, split + 6.0, std::round(h * 0.58), std::max(4.0, (w - split - 12.0) * 0.82), 2.0, 1.0);
+    cairo_fill(cr);
+
+    // Subtle divider between sidebar and canvas.
+    cairo_set_source_rgba(cr, 0.5, 0.53, 0.58, 0.28);
+    cairo_set_line_width(cr, 1.0);
+    cairo_move_to(cr, split + 0.5, 0.5);
+    cairo_line_to(cr, split + 0.5, h - 0.5);
+    cairo_stroke(cr);
+    cairo_restore(cr);
+
+    // Crisp outer rim ensures light themes stay visible on light buttons.
+    roundedRectPath(cr, 0.5, 0.5, w - 1.0, h - 1.0, 4.0);
+    cairo_set_source_rgba(cr, 0.48, 0.52, 0.58, 0.44);
+    cairo_set_line_width(cr, 1.0);
+    cairo_stroke(cr);
+
+    auto *pixbuf = gdk_pixbuf_get_from_surface(canvas, 0, 0, width, height);
+    cairo_destroy(cr);
+    cairo_surface_destroy(canvas);
+    return pixbuf;
+}
 
 // A native menu button keeps its popover attached to the control. Selection is
 // owned here; the label and radio marks are views of the same selected index.
@@ -16,6 +89,7 @@ struct ChoiceState {
     std::vector<std::string> labels;
     std::vector<GtkWidget *> buttons;
     std::vector<GdkPixbuf *> previews;
+    std::vector<GdkPixbuf *> compactPreviews;
     bool changing = false;
     int selected = -1;
 };
@@ -26,9 +100,12 @@ G_DEFINE_TYPE(ModernimeChoice, modernime_choice, GTK_TYPE_MENU_BUTTON)
 guint changedSignal = 0;
 
 void modernime_choice_finalize(GObject *object) {
-    for (auto *preview : reinterpret_cast<ModernimeChoice *>(object)->state->previews)
+    auto *state = reinterpret_cast<ModernimeChoice *>(object)->state;
+    for (auto *preview : state->previews)
         if (preview) g_object_unref(preview);
-    delete reinterpret_cast<ModernimeChoice *>(object)->state;
+    for (auto *preview : state->compactPreviews)
+        if (preview) g_object_unref(preview);
+    delete state;
     G_OBJECT_CLASS(modernime_choice_parent_class)->finalize(object);
 }
 
@@ -119,6 +196,7 @@ void appendSettingsChoice(GtkWidget *choice, std::string_view text) {
     }), choice, GConnectFlags(0));
     state.buttons.push_back(item);
     state.previews.push_back(nullptr);
+    state.compactPreviews.push_back(nullptr);
     gtk_box_pack_start(GTK_BOX(state.items), item, FALSE, FALSE, 0);
     gtk_widget_show(item);
 }
@@ -136,18 +214,10 @@ void appendSettingsPaletteChoice(GtkWidget *choice, std::string_view text,
     gtk_widget_set_can_default(item, TRUE);
     gtk_style_context_add_class(gtk_widget_get_style_context(item), "modernime-palette-option");
     auto *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-    auto *canvas = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 52, 28);
-    auto *cr = cairo_create(canvas);
-    gdk_cairo_set_source_rgba(cr, &colors[0]);
-    cairo_paint(cr);
-    gdk_cairo_set_source_rgba(cr, &colors[2]);
-    cairo_rectangle(cr, 4, 4, 17, 20); cairo_fill(cr);
-    gdk_cairo_set_source_rgba(cr, &colors[1]);
-    cairo_rectangle(cr, 27, 8, 19, 2); cairo_rectangle(cr, 27, 14, 13, 2);
-    cairo_rectangle(cr, 27, 20, 16, 2); cairo_fill(cr);
-    auto *preview = gdk_pixbuf_get_from_surface(canvas, 0, 0, 52, 28);
-    cairo_destroy(cr); cairo_surface_destroy(canvas);
+    auto *preview = renderPaletteSwatch(colors, 48, 26);
+    auto *compactPreview = renderPaletteSwatch(colors, 36, 20);
     state.previews.push_back(preview);
+    state.compactPreviews.push_back(compactPreview);
     gtk_box_pack_start(GTK_BOX(row), gtk_image_new_from_pixbuf(preview), FALSE, FALSE, 0);
     auto *label = gtk_label_new(state.labels.back().c_str());
     gtk_label_set_xalign(GTK_LABEL(label), 0.0F);
@@ -178,10 +248,8 @@ void setSettingsChoiceActive(GtkWidget *choice, int index) {
         g_object_set(state.buttons[i], "active", static_cast<int>(i) == index, nullptr);
     }
     state.changing = false;
-    if (state.previews[index]) {
-        auto *small = gdk_pixbuf_scale_simple(state.previews[index], 37, 20, GDK_INTERP_BILINEAR);
-        gtk_image_set_from_pixbuf(GTK_IMAGE(state.swatch), small);
-        g_object_unref(small);
+    if (state.compactPreviews[index]) {
+        gtk_image_set_from_pixbuf(GTK_IMAGE(state.swatch), state.compactPreviews[index]);
         gtk_widget_show(state.swatch);
     } else {
         gtk_widget_hide(state.swatch);
