@@ -1,4 +1,5 @@
 #include "modernime/settings/pages/input_page.h"
+#include "modernime/settings/pages/shortcuts_page.h"
 #include "modernime/settings/page_registry.h"
 #include "modernime/settings/settings_shell_state.h"
 #include "modernime/settings/settings_widgets.h"
@@ -98,18 +99,26 @@ int main(int argc, char **argv) {
     auto *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_style_context_add_class(gtk_widget_get_style_context(window), "modernime-settings");
     gtk_window_set_default_size(GTK_WINDOW(window), 880, 720);
-    auto *scroll = gtk_scrolled_window_new(nullptr, nullptr);
-    gtk_container_add(GTK_CONTAINER(window), scroll);
+    auto *stack = gtk_stack_new();
+    gtk_container_add(GTK_CONTAINER(window), stack);
     InputPage page(model, [&] { ++changes; });
-    gtk_container_add(GTK_CONTAINER(scroll), page.widget());
+    ShortcutsPage shortcuts(model, [&] { ++changes; });
+    auto *scroll = createScrollablePage(page.widget());
+    gtk_stack_add_named(GTK_STACK(stack), scroll, "input");
+    gtk_stack_add_named(GTK_STACK(stack), createScrollablePage(shortcuts.widget()), "shortcuts");
     gtk_widget_show_all(window);
     gtk_window_present(GTK_WINDOW(window));
     drain();
-    for (const auto *name : {"punctuation.auto_pair", "punctuation.smart", "input.undo_commit",
+    for (const auto *name : {"punctuation.auto_pair", "punctuation.smart",
                              "pinyin.typo_correction", "pinyin.dynamic_preedit_separator"}) {
         auto *control = find(page.widget(), name);
         assert(control && gtk_switch_get_active(GTK_SWITCH(control)));
         gtk_switch_set_active(GTK_SWITCH(control), false);
+    }
+    {
+        auto *undo = find(shortcuts.widget(), "input.undo_commit");
+        assert(undo && gtk_switch_get_active(GTK_SWITCH(undo)));
+        gtk_switch_set_active(GTK_SWITCH(undo), false);
     }
     gtk_switch_set_active(GTK_SWITCH(find(page.widget(), "input.remember_per_app")), true);
     setSettingsChoiceActive(find(page.widget(), "punctuation.underscore"), 1);
@@ -118,7 +127,7 @@ int main(int argc, char **argv) {
     assert(!model.settings().typoCorrectionEnabled && !model.settings().dynamicPreeditSeparator);
     assert(model.settings().underscoreStyle == modernime::core::UnderscoreStyle::Ascii);
     assert(changes > 0 && model.dirty());
-    model.resetEdits(); page.refresh();
+    model.resetEdits(); page.refresh(); shortcuts.refresh();
     assert(gtk_switch_get_active(GTK_SWITCH(find(page.widget(), "punctuation.auto_pair"))));
     assert(gtk_switch_get_active(GTK_SWITCH(find(page.widget(), "pinyin.typo_correction"))));
     assert(gtk_switch_get_active(GTK_SWITCH(find(page.widget(), "pinyin.dynamic_preedit_separator"))));
@@ -161,9 +170,10 @@ int main(int argc, char **argv) {
     assert(!model.settings().punctuationOverrides.contains('/'));
     assert(model.settings().punctuationOverrides.at('_') == "_");
     assert(modernime::core::SettingsStore::load(file).settings == initial);
-    for (const auto *name : {"punctuation.auto_pair", "punctuation.smart", "input.undo_commit",
+    for (const auto *name : {"punctuation.auto_pair", "punctuation.smart",
                              "pinyin.typo_correction", "pinyin.dynamic_preedit_separator"})
         gtk_switch_set_active(GTK_SWITCH(find(page.widget(), name)), false);
+    gtk_switch_set_active(GTK_SWITCH(find(shortcuts.widget(), "input.undo_commit")), false);
     gtk_switch_set_active(GTK_SWITCH(find(page.widget(), "input.remember_per_app")), true);
     setSettingsChoiceActive(find(page.widget(), "punctuation.underscore"), 2);
     assert(model.save());
@@ -178,15 +188,24 @@ int main(int argc, char **argv) {
     assert(!gtk_widget_is_sensitive(find(page.widget(), "punctuation.auto_pair")));
     assert(!gtk_widget_is_sensitive(find(page.widget(), "punctuation.map")));
     assert(model.settings().autoPairPunctuation == saved.settings.autoPairPunctuation);
-    model.resetEdits(); page.refresh();
+    assert(changes > 0 && model.dirty());
+    model.resetEdits(); page.refresh(); shortcuts.refresh();
     gtk_window_present(GTK_WINDOW(window));
     wait([&] { return gtk_window_is_active(GTK_WINDOW(window)); });
-    for (const auto *name : {"punctuation.auto_pair", "punctuation.smart", "punctuation.underscore", "punctuation.map", "input.app", "input.remember_per_app", "input.undo_commit", "pinyin.typo_correction", "pinyin.dynamic_preedit_separator"}) {
+    for (const auto *name : {"punctuation.auto_pair", "punctuation.smart", "punctuation.underscore", "punctuation.map", "input.app", "input.remember_per_app", "pinyin.typo_correction", "pinyin.dynamic_preedit_separator"}) {
         bool found = false;
         for (const auto &entry : settingsSearchEntries()) if (entry.target == name) found = true;
         assert(found);
         assert(page.focusTarget(name));
     }
+    gtk_stack_set_visible_child_name(GTK_STACK(stack), "shortcuts"); drain();
+    {
+        bool found = false;
+        for (const auto &entry : settingsSearchEntries()) if (entry.target == "input.undo_commit") found = true;
+        assert(found);
+        assert(shortcuts.focusTarget("input.undo_commit"));
+    }
+    gtk_stack_set_visible_child_name(GTK_STACK(stack), "input"); drain();
     gtk_switch_set_active(GTK_SWITCH(find(page.widget(), "input-enabled")), false);
     assert(!gtk_widget_is_sensitive(find(page.widget(), "pinyin.typo_correction")));
     assert(!gtk_widget_is_sensitive(find(page.widget(), "pinyin.dynamic_preedit_separator")));

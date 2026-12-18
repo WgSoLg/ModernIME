@@ -199,7 +199,7 @@ public:
             });
 
         detail::GtkWidgetGuard pageGuard(createPageShell(
-            "更新与安装", ""));
+            "关于与更新", ""));
         page = pageGuard.get();
         buildUi();
         pageGuard.release();
@@ -471,8 +471,8 @@ private:
         addStyleClass(section, "modernime-update-summary");
         summaryCard = section;
         gtk_box_pack_start(GTK_BOX(page), section, FALSE, FALSE, 0);
-        auto *summary = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 18);
-        statusArt = createSettingsStatusArt(SettingsStatusArt::Release);
+        auto *summary = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+        statusArt = createSettingsBrandIcon(40);
         gtk_box_pack_start(GTK_BOX(summary), statusArt, FALSE, FALSE, 0);
         auto *version = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
         gtk_widget_set_valign(version, GTK_ALIGN_CENTER);
@@ -1162,10 +1162,10 @@ void UpdatesPage::setEmbedded(bool embedded) {
         gtk_widget_set_no_show_all(header, embedded);
         gtk_widget_set_visible(header, !embedded);
     }
-    gtk_widget_set_margin_start(impl_->widget(), embedded ? 0 : 24);
-    gtk_widget_set_margin_end(impl_->widget(), embedded ? 0 : 24);
-    gtk_widget_set_margin_top(impl_->widget(), embedded ? 0 : 20);
-    gtk_widget_set_margin_bottom(impl_->widget(), embedded ? 0 : 18);
+    gtk_widget_set_margin_start(impl_->widget(), embedded ? 0 : 32);
+    gtk_widget_set_margin_end(impl_->widget(), embedded ? 0 : 32);
+    gtk_widget_set_margin_top(impl_->widget(), embedded ? 0 : 24);
+    gtk_widget_set_margin_bottom(impl_->widget(), embedded ? 0 : 28);
 }
 
 bool UpdatesPage::focusTarget(std::string_view target) {

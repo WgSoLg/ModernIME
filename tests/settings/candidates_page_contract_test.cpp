@@ -55,22 +55,22 @@ int main() {
     }
     assert(foundFontSize);
 
-    // English definition moved to Candidates page
+    // English definition moved to Shortcuts page
     const auto searchDefinition = searchSettings("英文释义");
     assert(!searchDefinition.empty());
     bool foundDef = false;
     for (const auto &item : searchDefinition) {
-        if (item.page == SettingsPageId::Candidates && item.target == "english-definition") {
+        if (item.page == SettingsPageId::Shortcuts && item.target == "english-definition") {
             foundDef = true;
             break;
         }
     }
     assert(foundDef);
 
-    // Character extraction remains in Input page
+    // Character extraction moved to Shortcuts page
     const auto searchCharExtraction = searchSettings("以词定字");
     assert(!searchCharExtraction.empty());
-    assert(searchCharExtraction.front().page == SettingsPageId::Input);
+    assert(searchCharExtraction.front().page == SettingsPageId::Shortcuts);
     assert(searchCharExtraction.front().target == "character-extraction");
 
     return 0;

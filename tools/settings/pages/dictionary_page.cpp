@@ -212,7 +212,7 @@ public:
          std::function<void(std::string)> notifyCallback)
         : path(std::move(dictionaryPath)), notify(std::move(notifyCallback)) {
         detail::GtkWidgetGuard pageGuard(createPageShell(
-            "我的词语", ""));
+            "词库与短语", ""));
         page = pageGuard.get();
         using SharedLifetime = std::shared_ptr<detail::DiagnosticsLifetime<Impl>>;
         g_signal_connect_data(
@@ -263,32 +263,46 @@ public:
         gtk_stack_set_interpolate_size(GTK_STACK(views), TRUE);
         gtk_stack_set_transition_type(GTK_STACK(views), GTK_STACK_TRANSITION_TYPE_NONE);
         gtk_stack_set_transition_duration(GTK_STACK(views), 160);
-        auto *switcher = gtk_stack_switcher_new();
-        gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(switcher), GTK_STACK(views));
-        configureSettingsTabSwitcher(switcher, GTK_STACK(views));
-        setAccessibleWidgetText(switcher, "我的词语分类", "切换词条、短语、学习记录与词库包，保留未保存的短语草稿");
-        auto *fixedTools = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
-        gtk_box_pack_start(GTK_BOX(fixedTools), switcher, FALSE, FALSE, 0);
+
+        backBar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        backButton = gtk_button_new_with_label("← 返回词库与短语");
+        addStyleClass(backButton, "modernime-back-button");
+        setTarget(backButton, "dictionary-back");
+        setAccessibleWidgetText(backButton, "返回词库与短语", "回到个人词典与扩展管理");
+        gtk_box_pack_start(GTK_BOX(backBar), backButton, FALSE, FALSE, 0);
+        gtk_widget_show_all(backBar);
+        gtk_widget_set_no_show_all(backBar, TRUE);
+        gtk_widget_hide(backBar);
+        g_signal_connect(backButton, "clicked", G_CALLBACK(+[](GtkButton *, gpointer p) {
+            auto &owner = *static_cast<Impl *>(p);
+            if (owner.visibleView("quick-phrases") && !owner.quickPhrases->confirmLeave()) return;
+            owner.showEntries();
+        }), this);
+
+        auto *fixedTools = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+        gtk_box_pack_start(GTK_BOX(fixedTools), backBar, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(page), fixedTools, FALSE, FALSE, 0);
         g_object_set_data(G_OBJECT(page), "modernime-page-fixed-content", fixedTools);
-        auto *dictionaryContent = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-        gtk_stack_add_titled(GTK_STACK(views), scrollableView(dictionaryContent), "dictionary", "词条");
+
+        auto *dictionaryContent = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
+        gtk_stack_add_named(GTK_STACK(views), scrollableView(dictionaryContent), "dictionary");
         quickPhrases = std::make_unique<QuickPhraseEditor>(quickPhrasePath(), notify);
         quickPhrases->setStateChanged([this] { emitStateChanged(); });
-        gtk_stack_add_titled(GTK_STACK(views), scrollableView(quickPhrases->widget()), "quick-phrases", "快捷短语");
+        gtk_stack_add_named(GTK_STACK(views), scrollableView(quickPhrases->widget()), "quick-phrases");
         dictionaryPacks = std::make_unique<DictionaryPackManager>(notify);
-        gtk_stack_add_titled(GTK_STACK(views), scrollableView(dictionaryPacks->widget()), "dictionary-packs", "词库包");
+        gtk_stack_add_named(GTK_STACK(views), scrollableView(dictionaryPacks->widget()), "dictionary-packs");
         gtk_box_pack_start(GTK_BOX(page), views, TRUE, TRUE, 0);
         using SharedLifetime = std::shared_ptr<detail::DiagnosticsLifetime<Impl>>;
         g_signal_connect_data(
             views, "notify::visible-child-name",
             G_CALLBACK(+[](GObject *, GParamSpec *, gpointer p) {
                 (*static_cast<SharedLifetime *>(p))->withOwner([](Impl &owner) {
+                    const bool onMain = owner.visibleView("dictionary");
+                    if (owner.backBar) gtk_widget_set_visible(owner.backBar, !onMain);
+                    if (owner.dictionaryToolbar) gtk_widget_set_visible(owner.dictionaryToolbar, onMain);
                     if (owner.visibleView("quick-phrases")) owner.quickPhrases->refresh();
                     if (owner.visibleView("dictionary-packs")) owner.dictionaryPacks->refresh();
                     if (owner.learningPage && gtk_stack_get_visible_child(GTK_STACK(owner.views)) == owner.learningPage && owner.refreshLearning) owner.refreshLearning();
-                    if (owner.dictionaryToolbar) gtk_widget_set_visible(owner.dictionaryToolbar,
-                        g_strcmp0(gtk_stack_get_visible_child_name(GTK_STACK(owner.views)), "dictionary") == 0);
                 });
             }),
             new SharedLifetime(lifetime),
@@ -297,9 +311,10 @@ public:
             },
             static_cast<GConnectFlags>(0));
         auto *section = createSectionCard("", "");
+        addStyleClass(section, "modernime-content-card");
         gtk_box_pack_start(GTK_BOX(dictionaryContent), section, TRUE, TRUE, 0);
 
-        auto *searchRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        auto *searchRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         dictionarySearch = gtk_search_entry_new();
         gtk_entry_set_placeholder_text(GTK_ENTRY(dictionarySearch),
                                        "输入拼音或词条关键词");
@@ -345,57 +360,24 @@ public:
         }
         auto *scrolled = gtk_scrolled_window_new(nullptr, nullptr);
         gtk_widget_set_vexpand(scrolled, TRUE);
-        gtk_widget_set_size_request(scrolled, -1, 160);
+        gtk_widget_set_size_request(scrolled, -1, 180);
         gtk_container_add(GTK_CONTAINER(scrolled), dictionaryView);
-        auto *workspace = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 20);
         addStyleClass(dictionaryView, "modernime-content-list");
-        gtk_box_pack_start(GTK_BOX(workspace), scrolled, TRUE, TRUE, 0);
-        detailPanel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
-        auto *details = detailPanel;
-        addStyleClass(details, "modernime-content-detail-empty");
-        gtk_widget_set_hexpand(details, FALSE);
-        gtk_widget_set_valign(details, GTK_ALIGN_START);
-        gtk_widget_set_size_request(details, 220, -1);
-        gtk_box_pack_start(GTK_BOX(workspace), details, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(section), scrolled, TRUE, TRUE, 0);
+
+        auto *selectionBar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        gtk_widget_set_margin_top(selectionBar, 10);
         detailTitle = gtk_label_new("未选择词条");
-        detailReading = gtk_label_new("");
-        for (auto *label : {detailTitle, detailReading}) {
-            gtk_label_set_xalign(GTK_LABEL(label), 0);
-            gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
-            gtk_label_set_line_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR);
-            gtk_label_set_max_width_chars(GTK_LABEL(label), 1);
-            gtk_label_set_selectable(GTK_LABEL(label), TRUE);
-            gtk_box_pack_start(GTK_BOX(details), label, FALSE, FALSE, 0);
-        }
-        addStyleClass(detailTitle, "modernime-word-detail-title");
-        gtk_widget_set_no_show_all(detailReading, TRUE);
-        addStyleClass(detailReading, "modernime-description");
+        addStyleClass(detailTitle, "modernime-description");
+        gtk_label_set_xalign(GTK_LABEL(detailTitle), 0);
+        gtk_label_set_ellipsize(GTK_LABEL(detailTitle), PANGO_ELLIPSIZE_END);
+        gtk_widget_set_hexpand(detailTitle, TRUE);
+        gtk_box_pack_start(GTK_BOX(selectionBar), detailTitle, TRUE, TRUE, 0);
+
         detailActions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        gtk_box_pack_start(GTK_BOX(details), detailActions, FALSE, FALSE, 0);
-        learningLink = gtk_button_new_with_label("学习记录");
-        setTarget(learningLink, "dictionary-learning");
-        gtk_widget_set_halign(learningLink, GTK_ALIGN_START);
-        gtk_widget_set_no_show_all(learningLink, TRUE);
-        gtk_box_pack_start(GTK_BOX(details), learningLink, FALSE, FALSE, 0);
-        g_signal_connect(learningLink, "clicked", G_CALLBACK(+[](GtkButton *, gpointer data) {
-            auto &owner = *static_cast<Impl *>(data);
-            const auto index = owner.selectedIndex();
-            if (!index || !owner.focusLearning) return;
-            const auto query = "learning-query:" + owner.dictionaryEntries[*index].phrase;
-            owner.showLearning();
-            owner.focusLearning(query);
-        }), this);
-        g_signal_connect(workspace, "size-allocate", G_CALLBACK(+[](GtkWidget *box, GtkAllocation *allocation, gpointer) {
-            const auto orientation = allocation->width >= 640 ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL;
-            if (gtk_orientable_get_orientation(GTK_ORIENTABLE(box)) != orientation) {
-                gtk_orientable_set_orientation(GTK_ORIENTABLE(box), orientation);
-                auto *children = gtk_container_get_children(GTK_CONTAINER(box));
-                auto *details = children && children->next ? GTK_WIDGET(children->next->data) : nullptr;
-                if (details) gtk_widget_set_size_request(details, orientation == GTK_ORIENTATION_HORIZONTAL ? 220 : -1, -1);
-                g_list_free(children);
-            }
-        }), nullptr);
-        gtk_box_pack_start(GTK_BOX(section), workspace, TRUE, TRUE, 0);
+        gtk_box_pack_end(GTK_BOX(selectionBar), detailActions, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(section), selectionBar, FALSE, FALSE, 0);
+
         dictionaryState = gtk_label_new("");
         addStyleClass(dictionaryState, "modernime-description");
         gtk_widget_set_halign(dictionaryState, GTK_ALIGN_START);
@@ -408,44 +390,52 @@ public:
         g_signal_connect(selection, "changed", G_CALLBACK(onSelectionChanged),
                          this);
 
-        auto *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-        gtk_widget_set_margin_top(actions, 0);
-        gtk_widget_set_margin_bottom(actions, 2);
+        auto *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         addButton = gtk_button_new_with_label("添加");
         addStyleClass(addButton, kSettingsPrimaryButtonClass);
         editButton = gtk_button_new_with_label("编辑");
         deleteButton = gtk_button_new_with_label("删除");
+        learningLink = gtk_button_new_with_label("学习记录");
         importButton = gtk_button_new_with_label("导入");
         exportButton = gtk_button_new_with_label("导出");
         setTarget(addButton, "dictionary-add");
         setTarget(editButton, "dictionary-edit");
         setTarget(deleteButton, "dictionary-delete");
+        setTarget(learningLink, "dictionary-learning");
         setTarget(importButton, "dictionary-import-export");
         setTarget(exportButton, "dictionary-export");
         gtk_widget_set_tooltip_text(addButton, "添加中文或中英混合词，如 A股（agu）、Docker容器（dockerrongqi）");
         gtk_widget_set_tooltip_text(editButton, "编辑选中的词条");
         gtk_widget_set_tooltip_text(deleteButton, "删除选中的词条");
         gtk_widget_set_tooltip_text(importButton, "从文本文件导入词条");
-        gtk_widget_set_tooltip_text(exportButton,
-                                    "将当前词典导出为文本文件");
+        gtk_widget_set_tooltip_text(exportButton, "将当前词典导出为文本文件");
         setAccessibleWidgetText(addButton, "添加", "添加一条个人词典词条");
         setAccessibleWidgetText(editButton, "编辑", "编辑选中的词条");
         setAccessibleWidgetText(deleteButton, "删除", "删除选中的词条");
-        setAccessibleWidgetText(importButton, "导入",
-                                "从文本文件导入并整体替换个人词典");
-        setAccessibleWidgetText(exportButton, "导出",
-                                "将当前个人词典导出为文本文件");
+        setAccessibleWidgetText(importButton, "导入", "从文本文件导入并整体替换个人词典");
+        setAccessibleWidgetText(exportButton, "导出", "将当前个人词典导出为文本文件");
         for (auto *button : {addButton, importButton, exportButton}) {
             gtk_box_pack_start(GTK_BOX(actions), button, FALSE, FALSE, 0);
         }
         gtk_box_pack_start(GTK_BOX(detailActions), editButton, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(detailActions), deleteButton, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(detailActions), learningLink, FALSE, FALSE, 0);
         gtk_widget_show_all(detailActions);
         gtk_widget_set_no_show_all(detailActions, TRUE);
         gtk_widget_hide(detailActions);
+        gtk_widget_set_no_show_all(learningLink, TRUE);
         gtk_box_pack_start(GTK_BOX(searchRow), actions, FALSE, FALSE, 0);
         gtk_widget_show_all(searchRow);
         gtk_widget_set_no_show_all(searchRow, TRUE);
+
+        g_signal_connect(learningLink, "clicked", G_CALLBACK(+[](GtkButton *, gpointer data) {
+            auto &owner = *static_cast<Impl *>(data);
+            const auto index = owner.selectedIndex();
+            if (!index || !owner.focusLearning) return;
+            const auto query = "learning-query:" + owner.dictionaryEntries[*index].phrase;
+            owner.showLearning();
+            owner.focusLearning(query);
+        }), this);
         g_signal_connect(addButton, "clicked", G_CALLBACK(onAdd), this);
         g_signal_connect(editButton, "clicked", G_CALLBACK(onEdit), this);
         g_signal_connect(deleteButton, "clicked", G_CALLBACK(onDelete), this);
@@ -453,9 +443,43 @@ public:
         g_signal_connect(exportButton, "clicked", G_CALLBACK(onExport), this);
         g_signal_connect(dictionarySearch, "search-changed",
                          G_CALLBACK(onSearchChanged), this);
-        setSettingsFocusChain(page, {switcher, dictionarySearch, addButton, importButton, exportButton, views});
+
+        auto *extensionsCard = createSectionCard("", "");
+        gtk_box_pack_start(GTK_BOX(dictionaryContent), extensionsCard, FALSE, FALSE, 0);
+
+        auto *openPhrases = gtk_button_new_with_label("管理…");
+        addStyleClass(openPhrases, "modernime-subpage-btn");
+        setTarget(openPhrases, "open-quick-phrases");
+        gtk_box_pack_start(GTK_BOX(extensionsCard),
+                           createSettingRow("快捷短语", "用字母缩写快速输入常用文本。", openPhrases),
+                           FALSE, FALSE, 0);
+        g_signal_connect(openPhrases, "clicked", G_CALLBACK(+[](GtkButton *, gpointer p) {
+            gtk_stack_set_visible_child_name(GTK_STACK(static_cast<Impl *>(p)->views), "quick-phrases");
+        }), this);
+
+        auto *openLearning = gtk_button_new_with_label("管理…");
+        addStyleClass(openLearning, "modernime-subpage-btn");
+        setTarget(openLearning, "open-learning");
+        gtk_box_pack_start(GTK_BOX(extensionsCard),
+                           createSettingRow("学习记录", "查看、忘记或清空已记住的选词偏好。", openLearning),
+                           FALSE, FALSE, 0);
+        g_signal_connect(openLearning, "clicked", G_CALLBACK(+[](GtkButton *, gpointer p) {
+            static_cast<Impl *>(p)->showLearning();
+        }), this);
+
+        auto *openPacks = gtk_button_new_with_label("管理…");
+        addStyleClass(openPacks, "modernime-subpage-btn");
+        setTarget(openPacks, "open-dictionary-packs");
+        gtk_box_pack_start(GTK_BOX(extensionsCard),
+                           createSettingRow("离线词库包", "导入、启停行业与专业离线词库。", openPacks),
+                           FALSE, FALSE, 0);
+        g_signal_connect(openPacks, "clicked", G_CALLBACK(+[](GtkButton *, gpointer p) {
+            gtk_stack_set_visible_child_name(GTK_STACK(static_cast<Impl *>(p)->views), "dictionary-packs");
+        }), this);
+
+        setSettingsFocusChain(page, {backButton, dictionarySearch, addButton, importButton, exportButton, views});
         setSettingsFocusChain(
-            dictionaryContent, {dictionaryView, editButton, deleteButton, learningLink});
+            dictionaryContent, {dictionaryView, editButton, deleteButton, learningLink, openPhrases, openLearning, openPacks});
     }
 
     struct LoadTaskData {
@@ -1212,16 +1236,11 @@ private:
 
     void updateActionState() {
         const auto index = selectedIndex();
-        if (detailTitle) gtk_label_set_text(GTK_LABEL(detailTitle), index ? dictionaryEntries[*index].phrase.c_str() : "未选择词条");
-        const auto reading = index ? "读音：" + dictionaryEntries[*index].pinyin : "";
-        if (detailReading) {
-            gtk_label_set_text(GTK_LABEL(detailReading), reading.c_str());
-            gtk_widget_set_visible(detailReading, index.has_value());
-        }
-        if (detailPanel) {
-            auto *style = gtk_widget_get_style_context(detailPanel);
-            gtk_style_context_remove_class(style, index ? "modernime-content-detail-empty" : "modernime-content-details");
-            gtk_style_context_add_class(style, index ? "modernime-content-details" : "modernime-content-detail-empty");
+        if (detailTitle) {
+            const auto summary = index
+                ? dictionaryEntries[*index].phrase + "（" + dictionaryEntries[*index].pinyin + "）"
+                : std::string("未选择词条");
+            gtk_label_set_text(GTK_LABEL(detailTitle), summary.c_str());
         }
         if (detailActions) gtk_widget_set_visible(detailActions, index.has_value());
         if (learningLink) {
@@ -1558,11 +1577,11 @@ private:
     std::function<void(std::string)> notify;
     GtkWidget *page = nullptr;
     GtkWidget *views = nullptr;
+    GtkWidget *backBar = nullptr;
+    GtkWidget *backButton = nullptr;
     GtkWidget *learningPage = nullptr;
     GtkWidget *dictionaryToolbar = nullptr;
-    GtkWidget *detailPanel = nullptr;
     GtkWidget *detailTitle = nullptr;
-    GtkWidget *detailReading = nullptr;
     GtkWidget *detailActions = nullptr;
     GtkWidget *learningLink = nullptr;
     std::function<void()> refreshLearning;

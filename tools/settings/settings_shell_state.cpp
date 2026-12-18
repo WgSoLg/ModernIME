@@ -16,7 +16,7 @@ SettingsFocusDestination chooseSettingsFocusDestination(
 std::optional<SettingsFocusRoute>
 settingsFocusRouteForIssue(std::string_view issueKey) {
     if (issueKey == "candidate.pin" || issueKey.starts_with("candidate.pin."))
-        return SettingsFocusRoute{SettingsPageId::Candidates, "candidate.pin"};
+        return SettingsFocusRoute{SettingsPageId::Shortcuts, "candidate.pin"};
     if (issueKey == "punctuation.underscore")
         return SettingsFocusRoute{SettingsPageId::Input, "punctuation.underscore"};
     if (issueKey.starts_with("punctuation.map."))
@@ -24,7 +24,7 @@ settingsFocusRouteForIssue(std::string_view issueKey) {
     if (issueKey == "input.app" || issueKey.starts_with("input.app."))
         return SettingsFocusRoute{SettingsPageId::Input, "input.app"};
     if (issueKey == "input.toggle_key") {
-        return SettingsFocusRoute{SettingsPageId::Input, "toggle-key"};
+        return SettingsFocusRoute{SettingsPageId::Shortcuts, "toggle-key"};
     }
     if (issueKey == "candidate.page_size") {
         return SettingsFocusRoute{SettingsPageId::Candidates,

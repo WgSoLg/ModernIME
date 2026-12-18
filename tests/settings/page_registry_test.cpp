@@ -12,24 +12,26 @@ int main() {
     assert(parseSettingsPage("我的词语") == SettingsPageId::Dictionary);
     assert(parseSettingsPage("维护") == SettingsPageId::Diagnostics);
     const auto navigation = settingsNavigationDefinitions();
-    assert(navigation.size() == 6);
-    assert(navigation.back().id == SettingsPageId::Diagnostics);
+    assert(navigation.size() == 7);
+    assert(navigation.front().id == SettingsPageId::Input);
+    assert(navigation.back().id == SettingsPageId::Updates);
+    assert(settingsNavigationOwner(SettingsPageId::Overview) == SettingsPageId::Input);
     assert(settingsNavigationOwner(SettingsPageId::Learning) == SettingsPageId::Dictionary);
-    assert(settingsNavigationOwner(SettingsPageId::Updates) == SettingsPageId::Diagnostics);
+    assert(settingsNavigationOwner(SettingsPageId::Updates) == SettingsPageId::Updates);
     assert(searchSettings("我的词语").front().page == SettingsPageId::Dictionary);
 
     const auto pages = settingsPageDefinitions();
-    assert(pages.size() == 8);
+    assert(pages.size() == 9);
     assert(pages.front().id == SettingsPageId::Overview);
     assert(pages[1].id == SettingsPageId::Input);
     assert(pages[2].id == SettingsPageId::Candidates);
     assert(pages[6].id == SettingsPageId::Updates);
-    assert(pages.back().id == SettingsPageId::Diagnostics);
+    assert(pages[7].id == SettingsPageId::Diagnostics);
+    assert(pages.back().id == SettingsPageId::Shortcuts);
 
     const auto shortcut = searchSettings("快捷键");
     assert(!shortcut.empty());
-    assert(shortcut.front().page == SettingsPageId::Input);
-    assert(shortcut.front().target == "toggle-key");
+    assert(shortcut.front().page == SettingsPageId::Shortcuts);
 
     const auto alias = searchSettings("fcitx");
     assert(!alias.empty());
@@ -41,7 +43,7 @@ int main() {
         std::string_view("候选与外观"),
         std::string_view("个人词典"), std::string_view("剪贴板"),
         std::string_view("智能学习"), std::string_view("更新与安装"),
-        std::string_view("系统与诊断")};
+        std::string_view("系统与诊断"), std::string_view("快捷键")};
     for (std::size_t index = 0; index < pageTitles.size(); ++index) {
         const auto matches = searchSettings(pageTitles[index]);
         assert(!matches.empty());
@@ -54,7 +56,7 @@ int main() {
         assert(!matches.empty());
         bool found = false;
         for (const auto &item : matches) {
-            if (item.page == SettingsPageId::Candidates && item.target == "english-definition") {
+            if (item.page == SettingsPageId::Shortcuts && item.target == "english-definition") {
                 found = true;
                 break;
             }

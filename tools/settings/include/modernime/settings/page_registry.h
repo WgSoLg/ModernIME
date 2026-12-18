@@ -16,6 +16,7 @@ enum class SettingsPageId {
     Learning,
     Updates,
     Diagnostics,
+    Shortcuts,
 };
 
 struct SettingsPageDefinition final {

@@ -19,7 +19,7 @@ void assertTrue(bool condition, std::string_view message) {
 
 int main() {
     const auto pages = modernime::settings::settingsPageDefinitions();
-    assertTrue(pages.size() == 8, "all eight settings pages are declared");
+    assertTrue(pages.size() == 9, "all nine settings pages are declared");
     assertTrue(pages[0].title == "概览", "overview is the first page");
     assertTrue(pages[1].title == "输入与按键", "input page follows overview");
     assertTrue(pages[2].title == "候选与外观", "candidates follows input");
@@ -29,6 +29,8 @@ int main() {
     assertTrue(pages[6].title == "更新与安装", "updates uses approved copy");
     assertTrue(pages[7].title == "系统与诊断",
                "diagnostics uses approved copy");
+    assertTrue(pages[8].title == "快捷键",
+               "shortcuts uses approved copy");
 
     const auto actions = modernime::settings::settingsActionLabels();
     assertTrue(actions.size() == 2, "all toast actions are declared");

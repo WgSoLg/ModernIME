@@ -54,6 +54,7 @@ public:
     explicit Impl(std::function<void(std::string)> callback) : notify(std::move(callback)) {
         detail::GtkWidgetGuard guard(createSectionCard("词库包", ""));
         root = guard.get();
+        gtk_style_context_add_class(gtk_widget_get_style_context(root), "modernime-content-card");
         target(root, "dictionary-packs");
         g_signal_connect(root, "destroy", G_CALLBACK(+[](GtkWidget *, gpointer data) {
             auto &owner = *static_cast<Impl *>(data);

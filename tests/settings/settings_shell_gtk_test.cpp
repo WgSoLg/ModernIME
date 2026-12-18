@@ -576,8 +576,10 @@ int main(int argc, char **argv) {
                    modernime::core::SettingsStore::load(paths.settingsFile).settings.onboardingCompleted;
         }));
 
-        // The overview activates an already loaded method without restarting it.
+        // The input alert activates an already loaded method without restarting it.
         GtkWidget *activate = nullptr;
+        auto *alertBar = findTarget(window, "input-runtime-alert");
+        assert(alertBar != nullptr);
         assert(waitUntil([&] {
             activate = findTarget(window, "overview-setup-action");
             return activate && gtk_widget_get_mapped(activate) && gtk_widget_get_sensitive(activate);
@@ -585,28 +587,29 @@ int main(int argc, char **argv) {
         gtk_button_clicked(GTK_BUTTON(activate));
         assert(waitUntil([&] {
             return std::filesystem::exists(activationState) &&
-                   findLabelText(window, "ModernIME 正在运行") != nullptr;
+                   !gtk_widget_get_visible(alertBar);
         }));
         assert(!std::filesystem::exists(fcitxLog));
-        assert(findTarget(window, "overview-sandbox") != nullptr);
+        auto *sandboxTrigger = findTarget(window, "overview-sandbox-trigger");
+        assert(sandboxTrigger != nullptr && GTK_IS_MENU_BUTTON(sandboxTrigger));
+        auto *sandboxPopover = GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(sandboxTrigger)));
+        assert(sandboxPopover != nullptr && findTarget(sandboxPopover, "overview-sandbox") != nullptr);
         assert(findAccessibleWidget(window, GTK_TYPE_ENTRY, "试输入") == nullptr);
-        auto *refreshOverview = findAccessibleWidget(window, GTK_TYPE_BUTTON, "重新检查输入状态");
-        assert(refreshOverview != nullptr);
         std::filesystem::remove(activationState);
-        gtk_button_clicked(GTK_BUTTON(refreshOverview));
-        assert(waitUntil([window] {
-            return findLabelText(window, "ModernIME 未在当前应用激活") != nullptr;
+        shell.show(modernime::settings::SettingsPageId::Input);
+        assert(waitUntil([window, alertBar] {
+            return gtk_widget_get_visible(alertBar) &&
+                   findLabelText(alertBar, "ModernIME 未在当前应用激活") != nullptr;
         }));
         gtk_button_clicked(GTK_BUTTON(activate));
         assert(waitUntil([&] {
             return std::filesystem::exists(activationState) &&
-                   findLabelText(window, "ModernIME 正在运行") != nullptr;
+                   !gtk_widget_get_visible(alertBar);
         }));
-        assert(findTarget(window, "overview-sandbox") != nullptr);
 
         // Selected navigation text remains readable on its solid plate on focus and hover.
         shell.show(modernime::settings::SettingsPageId::Overview);
-        auto *overviewNav = findAccessibleWidget(window, GTK_TYPE_BUTTON, "工作台");
+        auto *overviewNav = findAccessibleWidget(window, GTK_TYPE_BUTTON, "输入");
         assert(overviewNav != nullptr);
         gtk_widget_grab_focus(overviewNav);
         assert(waitUntil([overviewNav] { return gtk_widget_has_focus(overviewNav); }));
@@ -643,7 +646,9 @@ int main(int argc, char **argv) {
         shell.show(modernime::settings::SettingsPageId::Diagnostics);
         drainEvents();
         assert(initialRuntime && gtk_widget_get_mapped(initialRuntime));
-        assert(!gtk_widget_get_mapped(findTarget(window, "updates-check")));
+        assert(waitUntil([window] {
+            return !gtk_widget_get_mapped(findTarget(window, "updates-check"));
+        }));
         shell.show(modernime::settings::SettingsPageId::Learning);
         drainEvents();
         shell.show(modernime::settings::SettingsPageId::Dictionary);
@@ -654,17 +659,17 @@ int main(int argc, char **argv) {
         drainEvents();
         auto *inputEnabled = findTarget(window, "input-enabled");
         auto *defaultMode = findTarget(window, "default-mode");
-        auto *more = findTarget(window, "maintenance-more");
-        auto *inputCategories = findAccessibleWidget(window, GTK_TYPE_STACK_SWITCHER, "输入习惯分类");
-        assert(more && inputCategories);
-        assert(inputEnabled != nullptr);
+        assert(findTarget(window, "maintenance-onboarding") != nullptr);
+        assert(findTarget(window, "maintenance-defaults") != nullptr);
+        assert(findWidgetByType(window, GTK_TYPE_STACK_SWITCHER) == nullptr);
+        assert(inputEnabled != nullptr && defaultMode != nullptr);
         if (!waitUntil([inputEnabled] {
                 return gtk_widget_has_focus(inputEnabled);
             })) {
             drainEvents();
             return 77;
         }
-        // Every searchable candidate setting must be a visible, usable control.
+        // Every searchable candidate & shortcut setting must be a visible, usable control.
         shell.show(modernime::settings::SettingsPageId::Candidates);
         drainEvents();
         auto *candidateFont = findTarget(window, "candidate-font-size");
@@ -678,19 +683,22 @@ int main(int argc, char **argv) {
         for (const auto target : {"arrow-navigation", "page-navigation"}) {
             auto *control = findTarget(window, target);
             assert(control != nullptr && GTK_IS_SWITCH(control));
-            shell.show(modernime::settings::SettingsPageId::Candidates, target);
+            shell.show(modernime::settings::SettingsPageId::Shortcuts, target);
             assert(gtk_widget_get_mapped(control));
             assert(waitUntil([window, control] {
                 return hasFocusWithin(window, control);
             }));
         }
 
-        shell.show(modernime::settings::SettingsPageId::Candidates, "number-selection");
+        shell.show(modernime::settings::SettingsPageId::Shortcuts, "number-selection");
         drainEvents();
         for (const auto target : {"english-definition", "arrow-navigation", "page-navigation"}) {
             traverseFocus(window, false);
             assert(hasFocusWithin(window, findTarget(window, target)));
         }
+
+        shell.show(modernime::settings::SettingsPageId::Candidates);
+        drainEvents();
 
         auto *pageSize = findTarget(window, "candidate-page-size");
         auto *preview = findTarget(window, "candidate-preview");
@@ -803,18 +811,19 @@ int main(int argc, char **argv) {
         // Return to the original focus route before input-page traversal checks.
         shell.show(modernime::settings::SettingsPageId::Input, "input-enabled");
         drainEvents();
-        assert(defaultMode != nullptr && inputCategories != nullptr);
+        auto *pinyinScheme = findTarget(window, "pinyin.scheme");
+        assert(sandboxTrigger != nullptr && pinyinScheme != nullptr);
         traverseFocus(window, true);
-        assert(hasFocusWithin(window, inputCategories));
+        assert(hasFocusWithin(window, sandboxTrigger));
         traverseFocus(window, false);
         assert(gtk_widget_has_focus(inputEnabled));
         traverseFocus(window, false);
-        assert(hasFocusWithin(window, defaultMode));
+        assert(hasFocusWithin(window, pinyinScheme));
 
         auto *shiftPreset = findTarget(window, "toggle-key-shift");
         auto *toggleKey = findTarget(window, "toggle-key");
         assert(shiftPreset == nullptr && toggleKey != nullptr);
-        shell.show(modernime::settings::SettingsPageId::Input, "toggle-key");
+        shell.show(modernime::settings::SettingsPageId::Shortcuts, "toggle-key");
         assert(gtk_widget_get_mapped(toggleKey));
         gtk_button_clicked(GTK_BUTTON(toggleKey));
         gtk_widget_grab_focus(toggleKey);
@@ -824,7 +833,7 @@ int main(int argc, char **argv) {
         assert(waitUntil([&] {
             return modernime::core::SettingsStore::load(paths.settingsFile).settings.toggleKey == "Shift_L";
         }));
-        shell.show(modernime::settings::SettingsPageId::Input, "toggle-key");
+        shell.show(modernime::settings::SettingsPageId::Shortcuts, "toggle-key");
         assert(std::string_view(gtk_button_get_label(GTK_BUTTON(toggleKey))) == "Shift");
         // Restore the default combination through the real recording control.
         gtk_button_clicked(GTK_BUTTON(toggleKey));
@@ -1022,16 +1031,12 @@ int main(int argc, char **argv) {
         assert(waitUntil(
             [raceReload] { return gtk_widget_get_sensitive(raceReload); }));
 
-        // Maintenance menu: restore defaults + toast undo + reopen onboarding.
-        auto *moreButton = findTarget(window, "maintenance-more");
-        assert(moreButton != nullptr && GTK_IS_MENU_BUTTON(moreButton));
-        auto *morePopover = GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(moreButton)));
-        assert(morePopover != nullptr);
-        auto *restoreDefaults = findAccessibleWidget(morePopover, GTK_TYPE_MODEL_BUTTON, "恢复默认设置");
-        auto *reopenGuide = findAccessibleWidget(morePopover, GTK_TYPE_MODEL_BUTTON, "重新打开新手引导");
+        // Maintenance actions on Diagnostics page: restore defaults + toast undo + reopen onboarding.
+        shell.show(modernime::settings::SettingsPageId::Diagnostics);
+        drainEvents();
+        auto *restoreDefaults = findTarget(window, "maintenance-defaults");
+        auto *reopenGuide = findTarget(window, "maintenance-onboarding");
         assert(restoreDefaults != nullptr && reopenGuide != nullptr);
-        gtk_button_clicked(GTK_BUTTON(moreButton));
-        assert(waitUntil([morePopover] { return gtk_widget_get_mapped(morePopover); }));
         ConfirmationProbe defaultsConfirm;
         g_timeout_add(10, confirmVisibleMessageDialog, &defaultsConfirm);
         gtk_button_clicked(GTK_BUTTON(restoreDefaults));
@@ -1047,8 +1052,6 @@ int main(int argc, char **argv) {
             return findLabelText(window, "已撤销恢复默认") != nullptr &&
                    modernime::core::SettingsStore::load(paths.settingsFile).settings.onboardingCompleted;
         }));
-        gtk_button_clicked(GTK_BUTTON(moreButton));
-        assert(waitUntil([morePopover] { return gtk_widget_get_mapped(morePopover); }));
         gtk_button_clicked(GTK_BUTTON(reopenGuide));
         assert(waitUntil([&] {
             return gtk_widget_get_visible(findTarget(window, "overview-onboarding"));
@@ -1406,18 +1409,19 @@ int main(int argc, char **argv) {
         auto *stack = findWidgetByType(winWidget, GTK_TYPE_STACK);
         assert(stack != nullptr);
 
-        // 1. Universal show() entry across all 8 pages
+        // 1. Universal show() entry across all 9 pages
         const struct PageCheck {
             modernime::settings::SettingsPageId id;
             const char *expectedName;
         } kAllPages[] = {
-            {modernime::settings::SettingsPageId::Overview, "overview"},
+            {modernime::settings::SettingsPageId::Overview, "input"},
             {modernime::settings::SettingsPageId::Input, "input"},
             {modernime::settings::SettingsPageId::Candidates, "candidates"},
+            {modernime::settings::SettingsPageId::Shortcuts, "shortcuts"},
             {modernime::settings::SettingsPageId::Dictionary, "dictionary"},
             {modernime::settings::SettingsPageId::Clipboard, "clipboard"},
             {modernime::settings::SettingsPageId::Learning, "dictionary"},
-            {modernime::settings::SettingsPageId::Updates, "diagnostics"},
+            {modernime::settings::SettingsPageId::Updates, "updates"},
             {modernime::settings::SettingsPageId::Diagnostics, "diagnostics"},
         };
 
@@ -1438,7 +1442,7 @@ int main(int argc, char **argv) {
 
         window.showOverviewPage();
         drainEvents();
-        assert(std::string_view(gtk_stack_get_visible_child_name(GTK_STACK(stack))) == "overview");
+        assert(std::string_view(gtk_stack_get_visible_child_name(GTK_STACK(stack))) == "input");
 
         window.showClipboardPage();
         drainEvents();
@@ -1458,7 +1462,7 @@ int main(int argc, char **argv) {
 
         window.showUpdatesPage();
         drainEvents();
-        assert(std::string_view(gtk_stack_get_visible_child_name(GTK_STACK(stack))) == "diagnostics");
+        assert(std::string_view(gtk_stack_get_visible_child_name(GTK_STACK(stack))) == "updates");
 
         // 3. Sub-target navigation via show(page, target)
         window.show(modernime::settings::SettingsPageId::Candidates, "candidate-font-size");

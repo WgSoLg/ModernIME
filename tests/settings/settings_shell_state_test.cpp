@@ -25,7 +25,7 @@ int main() {
 
     const auto toggle = settingsFocusRouteForIssue("input.toggle_key");
     assert(toggle.has_value());
-    assert(toggle->page == SettingsPageId::Input);
+    assert(toggle->page == SettingsPageId::Shortcuts);
     assert(toggle->target == "toggle-key");
 
     const auto clipboard = settingsFocusRouteForIssue("clipboard.trigger");

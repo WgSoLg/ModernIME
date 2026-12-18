@@ -1,5 +1,6 @@
 #include "modernime/settings/pages/input_page.h"
 #include "modernime/settings/pages/candidates_page.h"
+#include "modernime/settings/pages/shortcuts_page.h"
 #include "modernime/settings/candidate_pin_dialog.h"
 #include "modernime/settings/page_registry.h"
 #include "modernime/settings/settings_widgets.h"
@@ -69,18 +70,27 @@ int main(int argc, char **argv) {
     auto *window = gtk_window_new(GTK_WINDOW_TOPLEVEL); gtk_window_set_default_size(GTK_WINDOW(window), 930, 740);
     gtk_style_context_add_class(gtk_widget_get_style_context(window), "modernime-settings");
     auto *stack = gtk_stack_new(); gtk_container_add(GTK_CONTAINER(window), stack);
-    InputPage input(model, [] {}); CandidatesPage candidates(model, [] {});
+    InputPage input(model, [] {}); CandidatesPage candidates(model, [] {}); ShortcutsPage shortcuts(model, [] {});
     gtk_stack_add_named(GTK_STACK(stack), createScrollablePage(input.widget()), "input");
     gtk_stack_add_named(GTK_STACK(stack), createScrollablePage(candidates.widget()), "candidates");
+    gtk_stack_add_named(GTK_STACK(stack), createScrollablePage(shortcuts.widget()), "shortcuts");
     gtk_widget_show_all(window); gtk_window_present(GTK_WINDOW(window)); drain();
     wait([&] { return gtk_window_is_active(GTK_WINDOW(window)); });
-    const auto switchHeight = gtk_widget_get_allocated_height(find(window, "input.temporary_english"));
+    const auto switchHeight = gtk_widget_get_allocated_height(find(window, "input.component_lookup"));
     for (const auto *name : {"input.component_lookup", "input.calculator", "symbols.enabled"})
         assert(gtk_widget_get_allocated_height(find(window, name)) == switchHeight);
-    for (const auto *name : {"input.temporary_english", "input.component_lookup", "input.calculator", "symbols.enabled"}) {
+    for (const auto *name : {"input.component_lookup", "input.calculator", "symbols.enabled"}) {
         auto *control = find(window, name); assert(control && gtk_switch_get_active(GTK_SWITCH(control)));
         assert(input.focusTarget(name)); gtk_switch_set_active(GTK_SWITCH(control), false);
     }
+    gtk_stack_set_visible_child_name(GTK_STACK(stack), "shortcuts"); drain();
+    {
+        auto *control = find(window, "input.temporary_english");
+        assert(control && gtk_switch_get_active(GTK_SWITCH(control)));
+        assert(shortcuts.focusTarget("input.temporary_english"));
+        gtk_switch_set_active(GTK_SWITCH(control), false);
+    }
+    gtk_stack_set_visible_child_name(GTK_STACK(stack), "input"); drain();
     assert(model.dirty() && !model.settings().temporaryEnglishEnabled && !model.settings().componentLookupEnabled && !model.settings().calculatorEnabled && !model.settings().symbolSearchEnabled);
     assert(model.save());
     auto saved = modernime::core::SettingsStore::load(file); assert(saved.settings == model.settings());
@@ -100,7 +110,7 @@ int main(int argc, char **argv) {
         std::filesystem::create_directories(captures); capture(popup, std::filesystem::path(captures) / "拆字试用.png");
     }
     gtk_dialog_response(GTK_DIALOG(popup), GTK_RESPONSE_CLOSE); drain();
-    gtk_stack_set_visible_child_name(GTK_STACK(stack), "candidates"); drain();
+    gtk_stack_set_visible_child_name(GTK_STACK(stack), "shortcuts"); drain();
     click(window, "candidate.pin"); popup = dialog();
     entry(popup, "pin-search", "UI"); g_signal_emit_by_name(find(popup, "pin-search"), "search-changed");
     view = find(popup, "pin-rules"); assert(rows(view) == 1); select(view); click(popup, "pin-delete");

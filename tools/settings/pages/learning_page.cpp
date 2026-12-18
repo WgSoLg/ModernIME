@@ -59,8 +59,7 @@ public:
     }
 
     void buildPage() {
-        learningSection = createSectionCard(
-            "学习行为", "");
+        learningSection = createSectionCard("", "");
         gtk_box_pack_start(GTK_BOX(page), learningSection, FALSE, FALSE, 0);
 
         learningEnabled = gtk_switch_new();
@@ -76,13 +75,11 @@ public:
                                 "根据光标前后文调整候选排序",
                                 "启用或关闭本地上下文候选排序");
         gtk_box_pack_start(GTK_BOX(learningSection),
-                           createSettingRow("记忆用户候选选择",
-                                            "自动记住你主动选择过的词条，下次输入优先排在前面。",
-                                            learningEnabled),
+                           createSettingRow("记忆常用选词", "", learningEnabled),
                            FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(learningSection),
-                           createSettingRow("根据前后文调整候选排序",
-                                            "结合输入光标前后的语境智能调整候选词顺序。",
+                           createSettingRow("上下文智能排序",
+                                            "结合输入光标前后的语境调整候选词顺序。",
                                             contextLearning),
                            FALSE, FALSE, 0);
         auto *dataSection = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);

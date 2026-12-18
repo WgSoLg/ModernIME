@@ -25,29 +25,37 @@ constexpr std::array kPages{
     SettingsPageDefinition{SettingsPageId::Diagnostics, "diagnostics",
                            "系统与诊断", "检查 Fcitx5 和 ModernIME 运行状态",
                            "系统与支持"},
+    SettingsPageDefinition{SettingsPageId::Shortcuts, "shortcuts", "快捷键",
+                           "设置中英切换键、选词方式与候选置顶", "输入"},
 };
 
 constexpr std::array kNavigation{
-    SettingsPageDefinition{SettingsPageId::Overview, "overview", "工作台", "查看输入状态，试用常用输入功能", "开始"},
-    SettingsPageDefinition{SettingsPageId::Input, "input", "输入习惯", "设置拼音、按键、辅助输入与学习习惯", "输入体验"},
-    SettingsPageDefinition{SettingsPageId::Candidates, "candidates", "候选与外观", "边看边调候选显示与选词方式", "输入体验"},
-    SettingsPageDefinition{SettingsPageId::Dictionary, "dictionary", "我的词语", "管理词条、短语、学习记录与词库包", "个人内容"},
-    SettingsPageDefinition{SettingsPageId::Clipboard, "clipboard", "剪贴板", "查找、收藏与管理复制过的内容", "个人内容"},
-    SettingsPageDefinition{SettingsPageId::Diagnostics, "diagnostics", "维护", "查看状态、备份与更新", "维护"},
+    SettingsPageDefinition{SettingsPageId::Input, "input", "输入", "设置拼音方案、智能拼写、标点与输入辅助", "输入"},
+    SettingsPageDefinition{SettingsPageId::Candidates, "candidates", "外观", "调整界面主题、候选栏配色与字体排版", "输入"},
+    SettingsPageDefinition{SettingsPageId::Shortcuts, "shortcuts", "快捷键", "设置中英切换键、选词方式与候选置顶", "输入"},
+    SettingsPageDefinition{SettingsPageId::Dictionary, "dictionary", "词库与短语", "管理个人词条、快捷短语、学习记录与词库包", "内容"},
+    SettingsPageDefinition{SettingsPageId::Clipboard, "clipboard", "剪贴板", "查找、收藏与管理复制过的内容", "内容"},
+    SettingsPageDefinition{SettingsPageId::Diagnostics, "diagnostics", "维护", "检查运行状态、备份恢复与重置设置", "系统"},
+    SettingsPageDefinition{SettingsPageId::Updates, "updates", "关于与更新", "查看版本信息并检查官方更新", "系统"},
 };
 
 constexpr std::array kSearchEntries{
+    SettingsSearchEntry{SettingsPageId::Input, "", "输入", "设置拼音方案、智能拼写、标点与输入辅助", "input pinyin"},
+    SettingsSearchEntry{SettingsPageId::Candidates, "", "外观", "调整界面主题、候选栏配色与字体排版", "appearance theme candidates"},
+    SettingsSearchEntry{SettingsPageId::Shortcuts, "", "快捷键", "设置中英切换键、选词方式与候选置顶", "shortcuts hotkey 快捷键 选词 置顶"},
+    SettingsSearchEntry{SettingsPageId::Dictionary, "", "词库与短语", "管理个人词条、快捷短语、学习记录与词库包", "words dictionary"},
+    SettingsSearchEntry{SettingsPageId::Diagnostics, "", "维护", "检查运行状态、备份恢复与重置设置", "maintenance diagnostics"},
+    SettingsSearchEntry{SettingsPageId::Updates, "", "关于与更新", "查看版本信息并检查官方更新", "about updates upgrade"},
     SettingsSearchEntry{SettingsPageId::Overview, "", "工作台", "查看输入状态，试用常用输入功能", "workspace home"},
     SettingsSearchEntry{SettingsPageId::Input, "", "输入习惯", "设置拼音、按键、辅助输入与学习习惯", "input"},
     SettingsSearchEntry{SettingsPageId::Dictionary, "", "我的词语", "管理词条、短语、学习记录与词库包", "words"},
-    SettingsSearchEntry{SettingsPageId::Diagnostics, "", "维护", "查看状态、备份与更新", "maintenance"},
     SettingsSearchEntry{SettingsPageId::Learning, "learning-record-search", "搜索学习记录",
                         "查找词语或拼音，忘记偏好、解除屏蔽", "learning manage forget unsuppress 学习管理 屏蔽 忘记"},
     SettingsSearchEntry{SettingsPageId::Dictionary, "dictionary-packs", "词库包",
                         "导入、更新和启停本地离线词库包", "pack offline 词库 专业词 行业词 中英混合词"},
     SettingsSearchEntry{SettingsPageId::Dictionary, "dictionary-add", "添加中英混合词",
                         "在个人词典中保存 A股、Docker容器及完整输入键", "mixed word agu dockerrongqi 混合词"},
-    SettingsSearchEntry{SettingsPageId::Candidates, "candidate-filter", "按笔画找字",
+    SettingsSearchEntry{SettingsPageId::Shortcuts, "candidate-filter", "按笔画找字",
                         "查看候选操作中的找字快捷键", "candidate filter stroke 笔画 部件 筛选"},
     SettingsSearchEntry{SettingsPageId::Diagnostics, "bundle-export", "创建数据备份",
                         "选择设置、词典和学习数据，保存至本地文件夹", "bundle export backup 数据包 导出 备份"},
@@ -81,6 +89,8 @@ constexpr std::array kSearchEntries{
     SettingsSearchEntry{SettingsPageId::Input, "pinyin.dynamic_preedit_separator", "预编辑自动分词",
                         "跟随首选词动态插入并合并 '，例如 x'an 变为 xan'ch；保留原始输入字母与手动 '",
                         "pinyin preedit dynamic separator 分词 音节 分隔符 预编辑 单引号"},
+    SettingsSearchEntry{SettingsPageId::Input, "pinyin.fuzzy", "模糊音设置",
+                        "按发音习惯选择需要混用的声母或韵母", "fuzzy pinyin 模糊音"},
     SettingsSearchEntry{SettingsPageId::Input, "pinyin.fuzzy_z_zh", "模糊音 z / zh",
                         "混用平舌和翘舌发音", "fuzzy pinyin z zh 模糊音"},
     SettingsSearchEntry{SettingsPageId::Input, "pinyin.fuzzy_c_ch", "模糊音 c / ch",
@@ -93,9 +103,9 @@ constexpr std::array kSearchEntries{
                         "混用前鼻音和后鼻音", "fuzzy pinyin en eng 模糊音"},
     SettingsSearchEntry{SettingsPageId::Input, "pinyin.fuzzy_in_ing", "模糊音 in / ing",
                         "混用前鼻音和后鼻音", "fuzzy pinyin in ing 模糊音"},
-    SettingsSearchEntry{SettingsPageId::Input, "toggle-key", "中英文切换快捷键",
+    SettingsSearchEntry{SettingsPageId::Shortcuts, "toggle-key", "中英文切换快捷键",
                         "设置中英文输入状态之间的切换按键", "shortcut hotkey toggle ctrl space shift"},
-    SettingsSearchEntry{SettingsPageId::Input, "character-extraction", "以词定字快捷键",
+    SettingsSearchEntry{SettingsPageId::Shortcuts, "character-extraction", "以词定字快捷键",
                         "输入拼音时使用 [ 提取首字上屏，] 提取尾字上屏", "character extraction bracket 以词定字"},
     SettingsSearchEntry{SettingsPageId::Input, "punctuation", "中文标点",
                         "在中文状态下使用全角标点", "punctuation full width"},
@@ -111,9 +121,9 @@ constexpr std::array kSearchEntries{
                         "在本次运行期间记住每个应用的中英切换结果", "remember per app 应用 记忆 中英状态"},
     SettingsSearchEntry{SettingsPageId::Input, "input.app", "应用默认输入状态",
                         "管理应用的默认中文或英文规则", "application mode code 应用规则 应用模式"},
-    SettingsSearchEntry{SettingsPageId::Input, "input.undo_commit", "撤销上屏并重新选词",
+    SettingsSearchEntry{SettingsPageId::Shortcuts, "input.undo_commit", "撤销上屏并重新选词",
                         "Ctrl+Shift+BackSpace 恢复最近一次候选提交的拼音", "undo commit 撤销 重选 重新选词"},
-    SettingsSearchEntry{SettingsPageId::Input, "input.temporary_english", "临时英文",
+    SettingsSearchEntry{SettingsPageId::Shortcuts, "input.temporary_english", "临时英文",
                         "Ctrl+Shift+E 输入一段英文，结束后回到中文", "temporary english 临时英文"},
     SettingsSearchEntry{SettingsPageId::Input, "input.component_lookup", "拆字查字",
                         "输入 u+ 和部件拼音查找汉字", "component lookup u+ 拆字 部件"},
@@ -131,7 +141,7 @@ constexpr std::array kSearchEntries{
                         "输入 v; 按名称或拼音查找符号", "symbol symbols v; 符号 搜索 emoji 表情"},
     SettingsSearchEntry{SettingsPageId::Input, "symbol-browser", "符号与收藏",
                         "浏览分类、搜索、预览和复制，管理收藏符号", "symbol favorite 收藏符号 分类 标点 数学 箭头 单位"},
-    SettingsSearchEntry{SettingsPageId::Candidates, "candidate.pin", "候选置顶规则",
+    SettingsSearchEntry{SettingsPageId::Shortcuts, "candidate.pin", "候选置顶规则",
                         "按输入方案和按键选择首选词，管理与取消置顶", "candidate pin 置顶 固定首选 取消置顶"},
     SettingsSearchEntry{SettingsPageId::Candidates, "candidate-page-size", "候选栏长度",
                         "以可容纳的单字候选数为基准（3–9 个），词组按长度自动分页", "candidate page size 候选词数 每页候选词数 单字 容量"},
@@ -151,15 +161,15 @@ constexpr std::array kSearchEntries{
                         "简约、标准或质感，可独立搭配候选配色", "candidate style material 简约 标准 质感 材质 光影"},
     SettingsSearchEntry{SettingsPageId::Candidates, "candidate-spacing", "候选间距",
                         "紧凑、标准或宽松", "candidate spacing compact 间距 紧凑 密度"},
-    SettingsSearchEntry{SettingsPageId::Candidates, "number-selection", "数字键选择候选",
+    SettingsSearchEntry{SettingsPageId::Shortcuts, "number-selection", "数字键选择候选",
                         "使用数字键选择当前候选项", "number selection candidate"},
-    SettingsSearchEntry{SettingsPageId::Candidates, "arrow-navigation", "方向键编辑与选词",
+    SettingsSearchEntry{SettingsPageId::Shortcuts, "arrow-navigation", "方向键编辑与选词",
                         "左右移动拼音光标，上下切换候选项",
                         "arrow navigation candidate cursor composition"},
-    SettingsSearchEntry{SettingsPageId::Candidates, "page-navigation", "候选翻页",
+    SettingsSearchEntry{SettingsPageId::Shortcuts, "page-navigation", "候选翻页",
                         "使用 PageUp / PageDown 和 + / = 翻页",
                         "page navigation candidate"},
-    SettingsSearchEntry{SettingsPageId::Candidates, "english-definition", "显示英文单词中文释义",
+    SettingsSearchEntry{SettingsPageId::Shortcuts, "english-definition", "显示英文单词中文释义",
                         "输入英文时提示词性与简明中文释义",
                         "english definition translation 英文 释义 英文释义 翻译 候选"},
     SettingsSearchEntry{SettingsPageId::Dictionary, "dictionary-add", "添加词条",
@@ -257,8 +267,8 @@ std::span<const SettingsPageDefinition> settingsNavigationDefinitions() {
 }
 
 SettingsPageId settingsNavigationOwner(SettingsPageId page) {
+    if (page == SettingsPageId::Overview) return SettingsPageId::Input;
     if (page == SettingsPageId::Learning) return SettingsPageId::Dictionary;
-    if (page == SettingsPageId::Updates) return SettingsPageId::Diagnostics;
     return page;
 }
 
@@ -309,6 +319,19 @@ std::optional<SettingsPageId> parseSettingsPage(std::string_view name) {
         }
     }
 
+    if (normalized == "shortcut" || normalized == "hotkey" ||
+        normalized == "hotkeys") {
+        return SettingsPageId::Shortcuts;
+    }
+    if (normalized == "工作台") {
+        return SettingsPageId::Overview;
+    }
+    if (normalized == "输入习惯") {
+        return SettingsPageId::Input;
+    }
+    if (normalized == "我的词语") {
+        return SettingsPageId::Dictionary;
+    }
     if (normalized == "home") {
         return SettingsPageId::Overview;
     }

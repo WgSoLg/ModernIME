@@ -1,5 +1,7 @@
 #pragma once
 
+#include "modernime/settings/overview_model.h"
+#include "modernime/settings/page_registry.h"
 #include "modernime/settings/settings_model.h"
 
 #include <functional>
@@ -41,7 +43,11 @@ std::string buildShortcutString(unsigned int keyval, unsigned int state);
 
 class InputPage final {
 public:
-    InputPage(SettingsWindowModel &model, std::function<void()> changed);
+    static constexpr auto pageId = SettingsPageId::Input;
+
+    InputPage(SettingsWindowModel &model, std::function<void()> changed,
+              std::function<void(OverviewSetupAction)> setup = {},
+              std::function<void()> refreshRuntime = {});
     ~InputPage();
 
     InputPage(const InputPage &) = delete;
@@ -50,6 +56,9 @@ public:
     GtkWidget *widget() const;
     void refresh();
     void setLearningControls(GtkWidget *controls);
+    void setRuntimeSnapshot(const OverviewSnapshot &snapshot);
+    void setSetupBusy(bool busy);
+    void reopenOnboarding();
     bool focusTarget(std::string_view target);
 
 private:

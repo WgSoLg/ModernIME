@@ -9,7 +9,7 @@
 #include "modernime/settings/pages/dictionary_page.h"
 #include "modernime/settings/pages/input_page.h"
 #include "modernime/settings/pages/learning_page.h"
-#include "modernime/settings/pages/overview_page.h"
+#include "modernime/settings/pages/shortcuts_page.h"
 #include "modernime/settings/pages/updates_page.h"
 #include "modernime/settings/runtime_controller.h"
 #include "modernime/settings/runtime_environment.h"
@@ -80,6 +80,16 @@ const SettingsPageDefinition &pageDefinition(SettingsPageId page) {
         }
     }
     return settingsPageDefinitions().front();
+}
+
+std::string_view navigationTitle(SettingsPageId page) {
+    const auto owner = settingsNavigationOwner(page);
+    for (const auto &definition : settingsNavigationDefinitions()) {
+        if (definition.id == owner) {
+            return definition.title;
+        }
+    }
+    return pageDefinition(page).title;
 }
 
 void clearContainer(GtkWidget *container) {
@@ -182,7 +192,7 @@ public:
             new SharedLifetime(lifetimeGuard.state()),
             [](gpointer value) { delete static_cast<SharedLifetime *>(value); });
         buildWindow();
-        show(SettingsPageId::Overview, {});
+        show(SettingsPageId::Input, {});
         showLoadDiagnostics();
     }
 
@@ -222,19 +232,18 @@ public:
         updateNavigation(visiblePage);
         if (page == SettingsPageId::Dictionary) dictionaryPage->showEntries();
         if (page == SettingsPageId::Learning && !learningBehavior) dictionaryPage->showLearning();
-        if (page == SettingsPageId::Diagnostics) diagnosticsPage->showStatus();
-        if (page == SettingsPageId::Updates) diagnosticsPage->showUpdates();
 
         switch (page) {
         case SettingsPageId::Overview:
-            overviewPage->refreshSettings();
-            requestOverviewRefresh();
-            break;
         case SettingsPageId::Input:
             inputPage->refresh();
+            requestOverviewRefresh();
             break;
         case SettingsPageId::Candidates:
             candidatesPage->refresh();
+            break;
+        case SettingsPageId::Shortcuts:
+            shortcutsPage->refresh();
             break;
         case SettingsPageId::Dictionary:
             dictionaryPage->refresh();
@@ -329,20 +338,6 @@ private:
         owner->show(entry.page, entry.target);
         gtk_popover_popdown(GTK_POPOVER(owner->searchPopover));
         gtk_entry_set_text(GTK_ENTRY(owner->searchEntry), "");
-    }
-
-    static void onEditDefaults(GtkWidget *button, gpointer data) {
-        auto *popover = gtk_widget_get_ancestor(button, GTK_TYPE_POPOVER);
-        if (popover) gtk_popover_popdown(GTK_POPOVER(popover));
-        static_cast<Impl *>(data)->editDefaults();
-    }
-
-    static void onReopenOnboarding(GtkWidget *button, gpointer data) {
-        auto *popover = gtk_widget_get_ancestor(button, GTK_TYPE_POPOVER);
-        if (popover) gtk_popover_popdown(GTK_POPOVER(popover));
-        auto *owner = static_cast<Impl *>(data);
-        owner->show(SettingsPageId::Overview, {});
-        owner->overviewPage->reopenOnboarding();
     }
 
     static gboolean onWindowDelete(GtkWidget *, GdkEvent *, gpointer data) {
@@ -453,15 +448,15 @@ private:
             gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
         auto *sidebar = sidebarGuard.get();
         addStyleClass(sidebar, kSettingsSidebarClass);
-        gtk_widget_set_size_request(sidebar, 196, -1);
+        gtk_widget_set_size_request(sidebar, 204, -1);
         gtk_widget_set_hexpand(sidebar, FALSE);
 
         auto *brandBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
         gtk_widget_set_margin_start(brandBox, 10);
         gtk_widget_set_margin_end(brandBox, 10);
-        gtk_widget_set_margin_top(brandBox, 12);
-        gtk_widget_set_margin_bottom(brandBox, 14);
-        auto *brandIcon = createSettingsBrandIcon(24);
+        gtk_widget_set_margin_top(brandBox, 6);
+        gtk_widget_set_margin_bottom(brandBox, 10);
+        auto *brandIcon = createSettingsBrandIcon(22);
         gtk_box_pack_start(GTK_BOX(brandBox), brandIcon, FALSE, FALSE, 0);
         auto *brandLabel = gtk_label_new(nullptr);
         addStyleClass(brandLabel, "modernime-brand");
@@ -565,31 +560,6 @@ private:
         gtk_container_add(GTK_CONTAINER(navScroller), navBox);
         gtk_box_pack_start(GTK_BOX(sidebar), navScroller, TRUE, TRUE, 0);
 
-        auto *versionButton = gtk_button_new();
-        addStyleClass(versionButton, "modernime-sidebar-version");
-        gtk_button_set_relief(GTK_BUTTON(versionButton), GTK_RELIEF_NONE);
-        gtk_widget_set_focus_on_click(versionButton, FALSE);
-        gtk_widget_set_halign(versionButton, GTK_ALIGN_FILL);
-        gtk_widget_set_hexpand(versionButton, TRUE);
-        gtk_widget_set_margin_start(versionButton, 10);
-        gtk_widget_set_margin_end(versionButton, 10);
-        gtk_widget_set_margin_bottom(versionButton, 12);
-        gtk_widget_set_margin_top(versionButton, 8);
-        auto *versionRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-        auto *versionLabel = gtk_label_new("ModernIME v" MODERNIME_VERSION);
-        gtk_label_set_xalign(GTK_LABEL(versionLabel), 0.0F);
-        gtk_widget_set_hexpand(versionLabel, TRUE);
-        gtk_box_pack_start(GTK_BOX(versionRow), versionLabel, TRUE, TRUE, 0);
-        auto *versionChevron = gtk_image_new_from_icon_name("go-next-symbolic", GTK_ICON_SIZE_MENU);
-        addStyleClass(versionChevron, "modernime-sidebar-version-chevron");
-        gtk_box_pack_end(GTK_BOX(versionRow), versionChevron, FALSE, FALSE, 0);
-        gtk_container_add(GTK_CONTAINER(versionButton), versionRow);
-        setAccessibleWidgetText(versionButton, "版本与更新", "打开更新与版本信息页面");
-        g_signal_connect(versionButton, "clicked", G_CALLBACK(+[](GtkButton *, gpointer data) {
-            static_cast<Impl *>(data)->show(SettingsPageId::Updates, {});
-        }), this);
-        gtk_box_pack_end(GTK_BOX(sidebar), versionButton, FALSE, FALSE, 0);
-
         return sidebarGuard.release();
     }
 
@@ -604,10 +574,8 @@ private:
         const auto notify = [this](std::string message) {
             onPageMessage(std::move(message));
         };
-        overviewPage = std::make_unique<OverviewPage>(
-            model,
-            [this] { updateActionState(); },
-            [this](SettingsPageId page) { show(page, {}); },
+        inputPage = std::make_unique<InputPage>(
+            model, [this] { updateActionState(); },
             [this](OverviewSetupAction action) {
                 if (action == OverviewSetupAction::Install) {
                     show(SettingsPageId::Updates, {});
@@ -617,25 +585,22 @@ private:
                     show(SettingsPageId::Diagnostics, "diagnostics-panel-enable");
                 } else if (action != OverviewSetupAction::None) {
                     pendingSetupAction = action;
-                    overviewPage->setSetupBusy(true);
+                    inputPage->setSetupBusy(true);
                     requestOverviewRefresh();
                 }
             },
             [this] { requestOverviewRefresh(); });
-        addPage(SettingsPageId::Overview, overviewPage->widget());
-        inputPage = std::make_unique<InputPage>(model, [this] {
-            updateActionState();
-        });
         candidatesPage = std::make_unique<CandidatesPage>(model, [this] {
             updateActionState();
         });
-        addPage(SettingsPageId::Candidates, candidatesPage->widget());
+        shortcutsPage = std::make_unique<ShortcutsPage>(model, [this] {
+            updateActionState();
+        });
         dictionaryPage =
             std::make_unique<DictionaryPage>(paths.userDictionary, notify);
         clipboardPage = std::make_unique<ClipboardPage>(
             model, paths.clipboardHistory,
             [this] { updateActionState(); }, notify, paths.clipboardFavorites);
-        addPage(SettingsPageId::Clipboard, clipboardPage->widget());
         learningPage = std::make_unique<LearningPage>(
             model, paths.learningStore,
             [this] { updateActionState(); }, notify);
@@ -647,11 +612,8 @@ private:
             [this] { learningPage->refresh(false); },
             [this](std::string_view target) { return learningPage->focusTarget(target); });
         dictionaryPage->setStateChanged([this] { updateActionState(); });
-        addPage(SettingsPageId::Input, inputPage->widget());
-        addPage(SettingsPageId::Dictionary, dictionaryPage->widget());
         updatesPage = std::make_unique<UpdatesPage>(environment, notify,
             [this] { return prepareUpdateRestart(); }, [this] { hideWindow(); });
-        updatesPage->setEmbedded(true);
         diagnosticsPage = std::make_unique<DiagnosticsPage>(
             fcitx, remote, environment, notify,
             [this] { return model.savedRevision(); },
@@ -680,11 +642,20 @@ private:
                 updateActionState();
                 requestOverviewRefresh();
             });
-        diagnosticsPage->setUpdatesPage(updatesPage->widget(),
-            [this] { updatesPage->refresh(); },
-            [this](std::string_view target) { return updatesPage->focusTarget(target); });
-        addMaintenanceMenu();
+        diagnosticsPage->setMaintenanceActions(
+            [this] {
+                show(SettingsPageId::Input, {});
+                inputPage->reopenOnboarding();
+            },
+            [this] { editDefaults(); });
+
+        addPage(SettingsPageId::Input, inputPage->widget());
+        addPage(SettingsPageId::Candidates, candidatesPage->widget());
+        addPage(SettingsPageId::Shortcuts, shortcutsPage->widget());
+        addPage(SettingsPageId::Dictionary, dictionaryPage->widget());
+        addPage(SettingsPageId::Clipboard, clipboardPage->widget());
         addPage(SettingsPageId::Diagnostics, diagnosticsPage->widget());
+        addPage(SettingsPageId::Updates, updatesPage->widget());
 
         return stackGuard.release();
     }
@@ -698,51 +669,6 @@ private:
         gtk_stack_add_named(GTK_STACK(stack), scrolledGuard.get(),
                             name.c_str());
         scrolledGuard.release();
-    }
-
-    void addMaintenanceMenu() {
-        detail::GtkWidgetGuard menuGuard(createSettingsPopover(nullptr));
-        auto *menu = menuGuard.get();
-        gtk_container_set_border_width(GTK_CONTAINER(menu), 6);
-
-        auto *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-
-        auto *onboarding = gtk_model_button_new();
-        g_object_set(onboarding, "text", "重新打开新手引导", nullptr);
-        gtk_widget_set_tooltip_text(onboarding, "在工作台重新显示 3 步快速设置引导");
-        setAccessibleWidgetText(onboarding, "重新打开新手引导", "在工作台重新显示 3 步快速设置引导");
-        gtk_box_pack_start(GTK_BOX(box), onboarding, FALSE, FALSE, 0);
-        g_signal_connect(onboarding, "clicked", G_CALLBACK(onReopenOnboarding), this);
-
-        auto *defaults = gtk_model_button_new();
-        g_object_set(defaults, "text", "恢复默认设置", nullptr);
-        gtk_widget_set_tooltip_text(
-            defaults, "只重置输入与外观选项（可撤销），不删除个人词典或学习记录");
-        setAccessibleWidgetText(
-            defaults, "恢复默认设置",
-            "只重置输入与外观选项（可撤销），不删除个人词典或学习记录");
-        gtk_box_pack_start(GTK_BOX(box), defaults, FALSE, FALSE, 0);
-        g_signal_connect(defaults, "clicked", G_CALLBACK(onEditDefaults),
-                         this);
-
-        gtk_container_add(GTK_CONTAINER(menu), box);
-        gtk_widget_show_all(box);
-
-        detail::GtkWidgetGuard menuButtonGuard(gtk_menu_button_new());
-        auto *menuButton = menuButtonGuard.get();
-        gtk_button_set_label(GTK_BUTTON(menuButton), "更多 ▾");
-        gtk_widget_set_halign(menuButton, GTK_ALIGN_END);
-        gtk_widget_set_tooltip_text(menuButton, "引导与重置选项");
-        setAccessibleWidgetText(menuButton, "更多",
-                                "打开设置维护操作菜单");
-        g_object_set_data_full(G_OBJECT(menuButton),
-                               "modernime-settings-target",
-                               g_strdup("maintenance-more"), g_free);
-        gtk_menu_button_set_popover(GTK_MENU_BUTTON(menuButton), menu);
-        menuGuard.release();
-        setPageHeaderAction(diagnosticsPage->widget(), menuButton);
-        prependSettingsFocusChainChild(diagnosticsPage->widget(), menuButton);
-        menuButtonGuard.release();
     }
 
     GtkWidget *buildToastOverlay() {
@@ -826,7 +752,7 @@ private:
             auto *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
             auto *title = gtk_label_new(std::string(entry.title).c_str());
             gtk_widget_set_halign(title, GTK_ALIGN_START);
-            auto descriptionText = std::string(pageDefinition(entry.page).title);
+            auto descriptionText = std::string(navigationTitle(entry.page));
             descriptionText += " · ";
             descriptionText += entry.description;
             setAccessibleWidgetText(button, entry.title, descriptionText);
@@ -850,11 +776,12 @@ private:
     bool focusPageTarget(SettingsPageId page, std::string_view target) {
         switch (page) {
         case SettingsPageId::Overview:
-            return false;
         case SettingsPageId::Input:
             return inputPage->focusTarget(target);
         case SettingsPageId::Candidates:
             return candidatesPage->focusTarget(target);
+        case SettingsPageId::Shortcuts:
+            return shortcutsPage->focusTarget(target);
         case SettingsPageId::Dictionary:
             if (dictionaryPage->focusTarget(target)) {
                 return true;
@@ -887,7 +814,7 @@ private:
             }
             return false;
         case SettingsPageId::Updates:
-            return diagnosticsPage->focusTarget(target);
+            return updatesPage->focusTarget(target);
         case SettingsPageId::Diagnostics:
             return diagnosticsPage->focusTarget(target);
         }
@@ -1137,9 +1064,9 @@ private:
     }
 
     void refreshSettingsPages() {
-        overviewPage->refreshSettings();
         inputPage->refresh();
         candidatesPage->refresh();
+        shortcutsPage->refresh();
         clipboardPage->refreshSettings();
         learningPage->refreshSettings();
     }
@@ -1250,7 +1177,7 @@ private:
         const bool current = overviewRefresh.complete(generation);
         if (current && result != nullptr) {
             runtimeHealthy = result->snapshot.running;
-            overviewPage->setSnapshot(result->snapshot);
+            inputPage->setRuntimeSnapshot(result->snapshot);
             if (!savedHash.empty() && savedHash == savedStatusHash &&
                 savedHash == model.savedContentHash()) {
                 savedStatusHash.clear();
@@ -1261,7 +1188,7 @@ private:
                              : error->message);
         }
         if (action != OverviewSetupAction::None) {
-            overviewPage->setSetupBusy(false);
+            inputPage->setSetupBusy(false);
             if (result != nullptr && !result->setupMessage.empty()) {
                 presentError(result->setupMessage);
             }
@@ -1317,9 +1244,9 @@ private:
     GtkWidget *toastActionButton = nullptr;
     std::vector<std::pair<SettingsPageId, GtkWidget *>> navigationButtons;
 
-    std::unique_ptr<OverviewPage> overviewPage;
     std::unique_ptr<InputPage> inputPage;
     std::unique_ptr<CandidatesPage> candidatesPage;
+    std::unique_ptr<ShortcutsPage> shortcutsPage;
     std::unique_ptr<DictionaryPage> dictionaryPage;
     std::unique_ptr<ClipboardPage> clipboardPage;
     std::unique_ptr<LearningPage> learningPage;

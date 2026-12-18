@@ -77,25 +77,27 @@ public:
 
     Impl() {
         life->owner = this;
-        root = createSectionCard("简繁输出", "");
+        root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
         g_object_add_weak_pointer(G_OBJECT(root), reinterpret_cast<gpointer *>(&root));
         control = gtk_switch_new(); target(control, "script-traditional");
         gtk_widget_set_valign(control, GTK_ALIGN_CENTER);
-        auto *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        auto *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         retry = gtk_button_new_from_icon_name("view-refresh-symbolic", GTK_ICON_SIZE_BUTTON);
+        gtk_style_context_add_class(gtk_widget_get_style_context(retry), "modernime-header-action");
         target(retry, "script-refresh");
         setAccessibleWidgetText(retry, "重新查询简繁状态", "读取 Fcitx 当前简繁状态和快捷键");
         gtk_widget_set_tooltip_text(retry, "重新查询状态");
         gtk_box_pack_start(GTK_BOX(actions), retry, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(actions), control, FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(root), createSettingRow("繁体输出", "由 Fcitx 统一转换候选栏与上屏文字。", actions), FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(root), createSettingRow("繁体输出", "由 Fcitx 转换候选栏与上屏文字。", actions), FALSE, FALSE, 0);
         setAccessibleWidgetText(control, "繁体输出", "使用 Fcitx 简繁转换，切换立即生效");
-        shortcut = gtk_label_new("正在读取快捷键…");
-        status = gtk_label_new("正在读取简繁状态…"); target(status, "script-status");
+        shortcut = gtk_label_new("");
+        status = gtk_label_new(""); target(status, "script-status");
         for (auto *label : {shortcut, status}) {
             gtk_label_set_xalign(GTK_LABEL(label), 0);
             gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
             gtk_style_context_add_class(gtk_widget_get_style_context(label), "modernime-description");
+            gtk_widget_set_no_show_all(label, TRUE);
             gtk_box_pack_start(GTK_BOX(root), label, FALSE, FALSE, 0);
         }
         configure = gtk_button_new_with_label("打开 Fcitx 配置"); target(configure, "script-configure");
@@ -192,14 +194,19 @@ public:
         gtk_switch_set_active(GTK_SWITCH(control), traditional); updating = false;
         gtk_widget_set_sensitive(control, known); gtk_widget_set_sensitive(retry, TRUE); gtk_widget_set_sensitive(configure, TRUE);
         gtk_widget_set_visible(configure, !work.error.empty()); gtk_widget_set_visible(details, !work.error.empty());
+        gtk_widget_set_visible(shortcut, FALSE);
+        gtk_widget_set_visible(status, !work.error.empty());
         gtk_label_set_text(GTK_LABEL(detailText), work.error.c_str());
         if (!work.error.empty()) {
             gtk_label_set_text(GTK_LABEL(status), work.desired ? "切换失败。请检查 Fcitx 简繁转换插件后重试。" : "简繁转换暂不可用。请启动 Fcitx 并启用简繁转换插件，再刷新。");
             gtk_label_set_text(GTK_LABEL(shortcut), "无法读取当前快捷键");
+            gtk_widget_set_tooltip_text(control, "简繁转换暂不可用");
         } else if (work.configure) {
             gtk_label_set_text(GTK_LABEL(status), "已打开 Fcitx 配置");
+            gtk_widget_set_visible(status, TRUE);
         } else {
             gtk_label_set_text(GTK_LABEL(shortcut), work.keys.c_str());
+            gtk_widget_set_tooltip_text(control, work.keys.c_str());
             if (work.desired) gtk_label_set_text(GTK_LABEL(status), traditional ? "已切换为繁体" : "已切换为简体");
             else gtk_label_set_text(GTK_LABEL(status), "立即生效");
         }

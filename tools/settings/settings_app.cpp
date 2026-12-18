@@ -259,7 +259,7 @@ int commandLine(GApplication *application,
     if (parsedPage.has_value()) {
         state->window->show(*parsedPage, req.target);
     } else if (req.hasTarget) {
-        state->window->show(modernime::settings::SettingsPageId::Overview, req.target);
+        state->window->show(modernime::settings::SettingsPageId::Input, req.target);
     }
 
     dumpSettingsStateIfConfigured(state);

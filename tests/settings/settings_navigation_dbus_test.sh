@@ -170,8 +170,8 @@ if [ "$REP_PID" != "$SUITE_PRIMARY_PID" ]; then
     echo "[FAIL] [REJECT: ready_pid_mismatch] State PID ($REP_PID) does not match primary PID ($SUITE_PRIMARY_PID)" >&2
     exit 1
 fi
-if [ "$PAGE" != "overview" ]; then
-    echo "[FAIL] [REJECT: initial_page_mismatch] Expected visible_page 'overview', got '$PAGE'" >&2
+if [ "$PAGE" != "input" ]; then
+    echo "[FAIL] [REJECT: initial_page_mismatch] Expected visible_page 'input', got '$PAGE'" >&2
     exit 1
 fi
 if [ "$WINS" != "1" ]; then
@@ -365,7 +365,7 @@ if "--page" in sys.argv and "invalid_dummy_page" in sys.argv:
 if "--page" in sys.argv and "overview" in sys.argv:
     if state_file:
         with open(state_file, "w") as f:
-            json.dump({"pid": os.getpid(), "sequence": 1, "window_count": 1, "visible_page": "overview", "focused_target": "", "ready": True}, f)
+            json.dump({"pid": os.getpid(), "sequence": 1, "window_count": 1, "visible_page": "input", "focused_target": "", "ready": True}, f)
     time.sleep(20)
     sys.exit(0)
 
@@ -392,11 +392,11 @@ if "--page" in sys.argv and "overview" in sys.argv:
     with open(pid_file, "w") as f:
         f.write(str(master_pid))
     with open(state_file, "w") as f:
-        json.dump({"pid": master_pid, "sequence": 1, "window_count": 1, "visible_page": "overview", "focused_target": "", "ready": True}, f)
+        json.dump({"pid": master_pid, "sequence": 1, "window_count": 1, "visible_page": "input", "focused_target": "", "ready": True}, f)
     time.sleep(20)
     sys.exit(0)
 
-# Secondary command: reads master pid, keeps page 'overview' (flaw: no navigation)
+# Secondary command: reads master pid, keeps page 'input' (flaw: no navigation)
 if os.path.exists(pid_file):
     with open(pid_file) as f:
         master_pid = int(f.read().strip())
@@ -408,7 +408,7 @@ if os.path.exists(pid_file):
         except Exception:
             pass
     with open(state_file, "w") as f:
-        json.dump({"pid": master_pid, "sequence": cur_seq, "window_count": 1, "visible_page": "overview", "focused_target": "", "ready": True}, f)
+        json.dump({"pid": master_pid, "sequence": cur_seq, "window_count": 1, "visible_page": "input", "focused_target": "", "ready": True}, f)
 
 sys.exit(0)
 EOF
@@ -433,7 +433,7 @@ if "--page" in sys.argv and "overview" in sys.argv:
     with open(pid_file, "w") as f:
         f.write(str(master_pid))
     with open(state_file, "w") as f:
-        json.dump({"pid": master_pid, "sequence": 1, "window_count": 1, "visible_page": "overview", "focused_target": "", "ready": True}, f)
+        json.dump({"pid": master_pid, "sequence": 1, "window_count": 1, "visible_page": "input", "focused_target": "", "ready": True}, f)
     time.sleep(20)
     sys.exit(0)
 
@@ -473,7 +473,7 @@ if "--page" in sys.argv and "overview" in sys.argv:
     with open(pid_file, "w") as f:
         f.write(str(master_pid))
     with open(state_file, "w") as f:
-        json.dump({"pid": master_pid, "sequence": 1, "window_count": 1, "visible_page": "overview", "focused_target": "", "ready": True}, f)
+        json.dump({"pid": master_pid, "sequence": 1, "window_count": 1, "visible_page": "input", "focused_target": "", "ready": True}, f)
     time.sleep(20)
     sys.exit(0)
 
@@ -510,9 +510,9 @@ if "--page" in sys.argv and "overview" in sys.argv:
     with open(pid_file, "w") as f:
         f.write(str(master_pid))
     with open(page_file, "w") as f:
-        f.write("overview")
+        f.write("input")
     with open(state_file, "w") as f:
-        json.dump({"pid": master_pid, "sequence": 1, "window_count": 1, "visible_page": "overview", "focused_target": "", "ready": True}, f)
+        json.dump({"pid": master_pid, "sequence": 1, "window_count": 1, "visible_page": "input", "focused_target": "", "ready": True}, f)
     time.sleep(20)
     sys.exit(0)
 
@@ -556,7 +556,7 @@ if "--page" in sys.argv and "invalid_dummy_page" in sys.argv:
     sys.exit(1)
 
 # Sampling probe (no arguments): reports the actual page (now mutated to candidates!)
-current_page = "overview"
+current_page = "input"
 if os.path.exists(page_file):
     with open(page_file) as f:
         current_page = f.read().strip()

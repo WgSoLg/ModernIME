@@ -212,7 +212,7 @@ int main(int argc, char **argv) {
         gtk_window_present(GTK_WINDOW(dictionaryWindow));
         wait([&] { return gtk_window_is_active(GTK_WINDOW(dictionaryWindow)); });
         assert(dictionary.focusTarget("quick-phrase-search"));
-        assert(settingsPageDefinitions().size() == 8 && !searchSettings("快捷短语").empty());
+        assert(settingsPageDefinitions().size() == 9 && !searchSettings("快捷短语").empty());
         wait([&] { return gtk_widget_is_sensitive(find(dictionaryWindow, "quick-phrase-add")); });
         wait([&] { return !gtk_stack_get_transition_running(GTK_STACK(find(dictionaryWindow, "dictionary-views"))); });
         edit(dictionaryWindow, "quick-phrase-add", "cg", "草稿定位");

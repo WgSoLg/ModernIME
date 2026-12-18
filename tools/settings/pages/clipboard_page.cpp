@@ -156,28 +156,8 @@ public:
     }
 
     void buildPage() {
-        auto *headerActions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        refreshButton = gtk_button_new_with_label("刷新");
-        gtk_widget_set_tooltip_text(refreshButton, "重新读取历史与收藏");
-        setAccessibleWidgetText(refreshButton, "刷新历史", "重新读取磁盘上的剪贴板历史与收藏");
-        gtk_box_pack_start(GTK_BOX(headerActions), refreshButton, FALSE, FALSE, 0);
-        settingsToggle = gtk_toggle_button_new();
-        auto *settingsHeader = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-        auto *settingsTitle = gtk_label_new("设置");
-        gtk_label_set_xalign(GTK_LABEL(settingsTitle), 0.0F);
-        auto *settingsArrow = gtk_image_new_from_icon_name("go-next-symbolic", GTK_ICON_SIZE_MENU);
-        gtk_box_pack_start(GTK_BOX(settingsHeader), settingsTitle, TRUE, TRUE, 0);
-        gtk_box_pack_end(GTK_BOX(settingsHeader), settingsArrow, FALSE, FALSE, 0);
-        gtk_container_add(GTK_CONTAINER(settingsToggle), settingsHeader);
-        setAccessibleWidgetText(settingsToggle, "剪贴板设置",
-                                "展开或收起剪贴板开关与触发键设置");
-        gtk_box_pack_start(GTK_BOX(headerActions), settingsToggle, FALSE, FALSE, 0);
-        setPageHeaderAction(page, headerActions);
-        settingsRevealer = gtk_revealer_new();
-        auto *settingsSection = createSectionCard("剪贴板设置", "");
-        gtk_container_add(GTK_CONTAINER(settingsRevealer), settingsSection);
-        gtk_box_pack_start(GTK_BOX(page), settingsRevealer, FALSE, FALSE, 0);
-        bindSettingsDisclosure(settingsToggle, settingsRevealer, settingsArrow);
+        auto *settingsSection = createSectionCard("", "");
+        gtk_box_pack_start(GTK_BOX(page), settingsSection, FALSE, FALSE, 0);
 
         clipboardEnabled = gtk_switch_new();
         setAccessibleWidgetText(clipboardEnabled, "启用剪贴板",
@@ -185,7 +165,7 @@ public:
         setTarget(clipboardEnabled, "clipboard-enabled");
         gtk_box_pack_start(GTK_BOX(settingsSection),
                            createSettingRow("启用剪贴板",
-                                            "在中文输入时快速取用最近复制的内容。",
+                                            "输入触发键快速调出最近复制的内容。",
                                             clipboardEnabled),
                            FALSE, FALSE, 0);
 
@@ -195,10 +175,7 @@ public:
         gtk_entry_set_max_width_chars(GTK_ENTRY(clipboardTrigger), 10);
         gtk_entry_set_placeholder_text(GTK_ENTRY(clipboardTrigger), "例如 V+2");
         setTarget(clipboardTrigger, "clipboard-trigger");
-        clipboardTriggerFallback = createSettingRow(
-            "触发键",
-            "",
-            clipboardTrigger);
+        clipboardTriggerFallback = createSettingRow("触发键", "", clipboardTrigger);
         setAccessibleWidgetText(clipboardTrigger, "剪贴板触发键",
             "设置在中文输入状态打开本地剪贴板历史的按键");
         setAccessibleWidgetText(
@@ -206,7 +183,9 @@ public:
             "剪贴板功能关闭时仍可定位并阅读触发键设置");
         gtk_box_pack_start(GTK_BOX(settingsSection), clipboardTriggerFallback,
                            FALSE, FALSE, 0);
+
         auto *historySection = createSectionCard("", "");
+        addStyleClass(historySection, "modernime-content-card");
         gtk_box_pack_start(GTK_BOX(page), historySection, TRUE, TRUE, 0);
         historyCount = gtk_label_new("正在读取…");
         addStyleClass(historyCount, "modernime-description");
@@ -225,12 +204,13 @@ public:
         favoritesToggle = gtk_toggle_button_new_with_label("仅收藏");
         setTarget(favoritesToggle, "clipboard-favorites");
         setAccessibleWidgetText(favoritesToggle, "仅收藏", "只显示已收藏的剪贴板内容");
+        refreshButton = gtk_button_new_with_label("刷新");
+        gtk_widget_set_tooltip_text(refreshButton, "重新读取历史与收藏");
+        setAccessibleWidgetText(refreshButton, "刷新历史", "重新读取磁盘上的剪贴板历史与收藏");
         gtk_box_pack_start(GTK_BOX(searchBar), searchEntry, TRUE, TRUE, 0);
         gtk_box_pack_start(GTK_BOX(searchBar), favoritesToggle, FALSE, FALSE, 0);
-        auto *fixedTools = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-        gtk_box_pack_start(GTK_BOX(fixedTools), searchBar, FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(page), fixedTools, FALSE, FALSE, 0);
-        g_object_set_data(G_OBJECT(page), "modernime-page-fixed-content", fixedTools);
+        gtk_box_pack_start(GTK_BOX(searchBar), refreshButton, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(historySection), searchBar, FALSE, FALSE, 0);
         g_signal_connect(searchEntry, "search-changed", G_CALLBACK(onSearchChanged), this);
         g_signal_connect(favoritesToggle, "toggled", G_CALLBACK(onSearchChanged), this);
 
@@ -336,7 +316,8 @@ public:
         gtk_menu_button_set_popover(GTK_MENU_BUTTON(moreButton), menu);
         gtk_widget_show_all(menuItems);
         gtk_box_pack_start(GTK_BOX(historyActions), moreButton, FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(fixedTools), historyActions, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(historySection), historyActions, FALSE, FALSE, 0);
+        gtk_box_reorder_child(GTK_BOX(historySection), historyActions, 1);
         g_signal_connect(refreshButton, "clicked", G_CALLBACK(onRefresh), this);
         g_signal_connect(copyButton, "clicked", G_CALLBACK(onCopy), this);
         g_signal_connect(deleteButton, "clicked", G_CALLBACK(onDelete), this);
@@ -348,7 +329,7 @@ public:
         g_signal_connect(clipboardTrigger, "changed", G_CALLBACK(onChanged),
                          this);
         setSettingsFocusChain(
-            page, {refreshButton, settingsToggle, clipboardEnabled, clipboardTrigger, searchEntry, favoritesToggle,
+            page, {clipboardEnabled, clipboardTrigger, searchEntry, favoritesToggle, refreshButton,
                    copyButton, favoriteButton, moreButton, historyListBox});
     }
 
@@ -622,9 +603,7 @@ public:
             const auto *id = static_cast<const char *>(g_object_get_data(
                 G_OBJECT(control), "modernime-settings-target"));
             if (id != nullptr && target == id) {
-                if (control == clipboardEnabled || control == clipboardTrigger) {
-                    setSettingsDisclosureExpanded(settingsToggle, true, false);
-                } else if (control == deleteButton || control == clearButton || control == clearFavoritesButton) {
+                if (control == deleteButton || control == clearButton || control == clearFavoritesButton) {
                     auto *menu = gtk_menu_button_get_popover(GTK_MENU_BUTTON(moreButton));
                     gtk_popover_set_default_widget(menu, control);
                     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(moreButton), TRUE);
@@ -1075,8 +1054,6 @@ private:
     std::function<void()> settingsChanged;
     std::function<void(std::string)> notify;
     GtkWidget *page = nullptr;
-    GtkWidget *settingsToggle = nullptr;
-    GtkWidget *settingsRevealer = nullptr;
     GtkWidget *clipboardEnabled = nullptr;
     GtkWidget *clipboardTrigger = nullptr;
     GtkWidget *clipboardTriggerFallback = nullptr;

@@ -121,36 +121,15 @@ public:
             [](gpointer value) {
                 delete static_cast<SharedLifetime *>(value);
             });
-        detail::GtkWidgetGuard pageGuard(createPageShell(
-            "维护", ""));
+        detail::GtkWidgetGuard pageGuard(createPageShell("维护", ""));
         page = pageGuard.get();
-        auto *outerPage = page;
-        auto *runtimeBody = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
-        page = runtimeBody;
         buildPage();
-        page = outerPage;
         bundles = std::make_unique<DataBundleManager>(std::move(canRestore), std::move(restored));
-        views = gtk_stack_new();
-        gtk_stack_set_homogeneous(GTK_STACK(views), FALSE);
-        gtk_stack_set_interpolate_size(GTK_STACK(views), FALSE);
-        gtk_stack_set_transition_type(GTK_STACK(views), GTK_STACK_TRANSITION_TYPE_NONE);
-        gtk_stack_add_titled(GTK_STACK(views), runtimeBody, "runtime", "状态");
-        gtk_widget_show_all(runtimeBody);
-        gtk_stack_set_visible_child_name(GTK_STACK(views), "runtime");
-        gtk_stack_add_titled(GTK_STACK(views), bundles->widget(), "bundles", "备份恢复");
-        auto *switcher = gtk_stack_switcher_new();
-        gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(switcher), GTK_STACK(views));
-        configureSettingsTabSwitcher(switcher, GTK_STACK(views));
-        setAccessibleWidgetText(switcher, "维护分类", "切换状态、备份恢复和更新");
-        gtk_box_pack_start(GTK_BOX(page), switcher, FALSE, FALSE, 0);
-        g_object_set_data(G_OBJECT(page), "modernime-page-fixed-content", switcher);
-        gtk_box_pack_start(GTK_BOX(page), views, TRUE, TRUE, 0);
-        g_signal_connect_data(views, "notify::visible-child-name", G_CALLBACK(+[](GObject *, GParamSpec *, gpointer data) {
-            (*static_cast<SharedLifetime *>(data))->withOwner([](Impl &self) {
-                if (self.updatesWidget && gtk_stack_get_visible_child(GTK_STACK(self.views)) == self.updatesWidget && self.refreshUpdates)
-                    self.refreshUpdates();
-            });
-        }), new SharedLifetime(state), destroySignalState, static_cast<GConnectFlags>(0));
+        gtk_box_pack_start(GTK_BOX(page), bundles->widget(), FALSE, FALSE, 0);
+        buildMaintenanceCard();
+        setSettingsFocusChain(page, {refreshButton, reloadButton, panelEnableButton,
+                                     detailsToggle, bundles->widget(),
+                                     reopenOnboardingButton, restoreDefaultsButton});
         refresh();
         pageGuard.release();
     }
@@ -163,37 +142,21 @@ public:
 
     void reload() { startTask(RuntimeAction::Reload); }
 
-    void setUpdatesPage(GtkWidget *updatesPage, std::function<void()> refresh,
-                        std::function<bool(std::string_view)> focus) {
-        if (!updatesPage || updatesWidget) return;
-        auto *selectedView = gtk_stack_get_visible_child(GTK_STACK(views));
-        updatesWidget = updatesPage;
-        refreshUpdates = std::move(refresh);
-        focusUpdates = std::move(focus);
-        gtk_stack_add_titled(GTK_STACK(views), updatesPage, "updates", "更新");
-        gtk_widget_show(updatesPage);
-        if (selectedView) gtk_stack_set_visible_child(GTK_STACK(views), selectedView);
-    }
-
-    void showStatus() {
-        gtk_stack_set_visible_child_name(GTK_STACK(views), "runtime");
-    }
-
-    void showUpdates() {
-        if (!updatesWidget) return;
-        const bool alreadyVisible = gtk_stack_get_visible_child(GTK_STACK(views)) == updatesWidget;
-        gtk_stack_set_visible_child_name(GTK_STACK(views), "updates");
-        if (alreadyVisible && refreshUpdates) refreshUpdates();
+    void setMaintenanceActions(std::function<void()> reopenCallback,
+                               std::function<void()> defaultsCallback) {
+        reopenOnboarding = std::move(reopenCallback);
+        restoreDefaults = std::move(defaultsCallback);
     }
 
     bool focusTarget(std::string_view target) {
-        if (updatesWidget && (target.starts_with("updates-") || target == "diagnostics-check-update")) {
-            gtk_stack_set_visible_child_name(GTK_STACK(views), "updates");
-            return focusUpdates && focusUpdates(target);
-        }
         if (bundles && (target.starts_with("bundle-") || target == "data-bundle")) {
-            gtk_stack_set_visible_child_name(GTK_STACK(views), "bundles");
             return bundles->focusTarget(target);
+        }
+        if (target == "maintenance-onboarding") {
+            return focusWidgetOrFallback(reopenOnboardingButton, maintenanceCard);
+        }
+        if (target == "maintenance-defaults") {
+            return focusWidgetOrFallback(restoreDefaultsButton, maintenanceCard);
         }
         for (auto *control : {refreshButton, reloadButton, panelEnableButton}) {
             if (control == nullptr) {
@@ -202,7 +165,6 @@ public:
             const auto *id = static_cast<const char *>(g_object_get_data(
                 G_OBJECT(control), "modernime-settings-target"));
             if (id != nullptr && target == id) {
-                gtk_stack_set_visible_child_name(GTK_STACK(views), "runtime");
                 if (!gtk_widget_get_sensitive(control) && busy) {
                     pendingFocusTarget = target;
                     return true;
@@ -272,12 +234,11 @@ private:
         addStyleClass(section, "modernime-diagnostics-card");
         gtk_box_pack_start(GTK_BOX(page), section, FALSE, FALSE, 0);
 
-        statusBanner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 18);
+        statusBanner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
         addStyleClass(statusBanner, "modernime-runtime-summary");
-        statusArt = createSettingsStatusArt(SettingsStatusArt::Input);
-        gtk_box_pack_start(GTK_BOX(statusBanner), statusArt, FALSE, FALSE, 0);
+        gtk_widget_set_margin_bottom(statusBanner, 6);
 
-        auto *summary = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+        auto *summary = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
         statusMessage = wrappedLabel("正在检查运行状态…");
         addStyleClass(statusMessage, "modernime-status-heading");
         setTarget(statusMessage, "diagnostics-summary");
@@ -290,8 +251,8 @@ private:
         gtk_box_pack_start(GTK_BOX(statusBanner), summary, TRUE, TRUE, 0);
         gtk_box_pack_start(GTK_BOX(section), statusBanner, FALSE, FALSE, 0);
 
-        auto *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-        gtk_widget_set_margin_top(actions, 18);
+        auto *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_widget_set_margin_top(actions, 8);
         refreshButton = gtk_button_new_with_label("刷新状态");
         addStyleClass(refreshButton, kSettingsPrimaryButtonClass);
         reloadButton = gtk_button_new_with_label("重新加载 ModernIME");
@@ -318,6 +279,7 @@ private:
             static_cast<GConnectFlags>(0));
 
         panelSection = createSectionCard("GNOME 候选面板", "");
+        addStyleClass(panelSection, "modernime-content-card");
         gtk_box_pack_start(GTK_BOX(page), panelSection, FALSE, FALSE, 0);
         panelTitle = gtk_label_new("检测中…");
         setTarget(panelTitle, "diagnostics-panel-state");
@@ -340,11 +302,9 @@ private:
         gtk_widget_set_no_show_all(panelSection, TRUE);
         gtk_widget_hide(panelSection);
 
-        auto *detailsCard = createSectionCard("", "");
-        addStyleClass(detailsCard, "modernime-diagnostics-card");
-        gtk_box_pack_start(GTK_BOX(page), detailsCard, FALSE, FALSE, 0);
         auto *details = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         addStyleClass(details, "modernime-details");
+        gtk_widget_set_margin_top(details, 8);
         detailsToggle = gtk_toggle_button_new();
         gtk_widget_set_focus_on_click(detailsToggle, FALSE);
         addStyleClass(detailsToggle, "modernime-details-button");
@@ -363,7 +323,7 @@ private:
         addStyleClass(content, "modernime-details-content");
         auto *statusRows = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         const auto labels = settingsRuntimeStatusLabels();
-        const auto addStatusRow = [statusRows](std::string_view title,
+        const auto addStatusRow = [statusRows](std::string_view labelTitle,
                                                std::string_view description,
                                                GtkWidget **value) {
             *value = gtk_label_new("检测中…");
@@ -371,7 +331,7 @@ private:
             addStyleClass(*value, "modernime-diagnostics-value");
             gtk_widget_set_valign(*value, GTK_ALIGN_CENTER);
             gtk_box_pack_start(GTK_BOX(statusRows),
-                               createSettingRow(title, description, *value), FALSE, FALSE, 0);
+                               createSettingRow(labelTitle, description, *value), FALSE, FALSE, 0);
         };
         addStatusRow(labels[0], "本地输入法状态查询接口（fcitx5-remote）", &availability);
         addStatusRow(labels[1], "桌面输入法守护进程运行状态", &service);
@@ -386,9 +346,41 @@ private:
         gtk_container_add(GTK_CONTAINER(revealer), content);
         gtk_box_pack_start(GTK_BOX(details), detailsToggle, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(details), revealer, FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(detailsCard), details, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(section), details, FALSE, FALSE, 0);
+    }
 
-        setSettingsFocusChain(page, {refreshButton, reloadButton, panelEnableButton, detailsToggle});
+    void buildMaintenanceCard() {
+        maintenanceCard = createSectionCard("", "");
+        gtk_box_pack_start(GTK_BOX(page), maintenanceCard, FALSE, FALSE, 0);
+
+        reopenOnboardingButton = gtk_button_new_with_label("打开");
+        addStyleClass(reopenOnboardingButton, "modernime-subpage-btn");
+        setTarget(reopenOnboardingButton, "maintenance-onboarding");
+        setAccessibleWidgetText(reopenOnboardingButton, "重新打开新手引导", "在「输入」页重新显示 3 步快速设置引导");
+        gtk_box_pack_start(GTK_BOX(maintenanceCard),
+                           createSettingRow("重新打开新手引导",
+                                            "在「输入」页重新显示首次设置引导。",
+                                            reopenOnboardingButton),
+                           FALSE, FALSE, 0);
+        g_signal_connect(reopenOnboardingButton, "clicked", G_CALLBACK(+[](GtkButton *, gpointer data) {
+            auto &owner = *static_cast<Impl *>(data);
+            if (owner.reopenOnboarding) owner.reopenOnboarding();
+        }), this);
+
+        restoreDefaultsButton = gtk_button_new_with_label("恢复默认");
+        addStyleClass(restoreDefaultsButton, "modernime-subpage-btn");
+        setTarget(restoreDefaultsButton, "maintenance-defaults");
+        setAccessibleWidgetText(restoreDefaultsButton, "恢复默认设置",
+                                "只重置输入与外观选项（可撤销），不删除个人词典或学习记录");
+        gtk_box_pack_start(GTK_BOX(maintenanceCard),
+                           createSettingRow("恢复默认设置",
+                                            "仅重置输入与外观选项（可撤销），不影响词典与学习记录。",
+                                            restoreDefaultsButton),
+                           FALSE, FALSE, 0);
+        g_signal_connect(restoreDefaultsButton, "clicked", G_CALLBACK(+[](GtkButton *, gpointer data) {
+            auto &owner = *static_cast<Impl *>(data);
+            if (owner.restoreDefaults) owner.restoreDefaults();
+        }), this);
     }
 
     void startTask(RuntimeAction action) {
@@ -527,7 +519,6 @@ private:
             gtk_style_context_remove_class(context, name);
         }
         gtk_style_context_add_class(context, stateClass);
-        gtk_widget_queue_draw(statusArt);
     }
 
     void updateFailure(const char *message) {
@@ -584,7 +575,6 @@ private:
     std::string pendingFocusTarget;
     GtkWidget *page = nullptr;
     GtkWidget *statusBanner = nullptr;
-    GtkWidget *statusArt = nullptr;
     GtkWidget *statusMessage = nullptr;
     GtkWidget *nextStep = nullptr;
     GtkWidget *technicalMessage = nullptr;
@@ -595,10 +585,11 @@ private:
     GtkWidget *modernime = nullptr;
     GtkWidget *refreshButton = nullptr;
     GtkWidget *reloadButton = nullptr;
-    GtkWidget *views = nullptr;
-    GtkWidget *updatesWidget = nullptr;
-    std::function<void()> refreshUpdates;
-    std::function<bool(std::string_view)> focusUpdates;
+    GtkWidget *maintenanceCard = nullptr;
+    GtkWidget *reopenOnboardingButton = nullptr;
+    GtkWidget *restoreDefaultsButton = nullptr;
+    std::function<void()> reopenOnboarding;
+    std::function<void()> restoreDefaults;
     std::unique_ptr<DataBundleManager> bundles;
     GtkWidget *panelSection = nullptr;
     GtkWidget *panelTitle = nullptr;
@@ -634,14 +625,10 @@ void DiagnosticsPage::reload() {
     impl_->reload();
 }
 
-void DiagnosticsPage::setUpdatesPage(GtkWidget *page, std::function<void()> refresh,
-                                     std::function<bool(std::string_view)> focus) {
-    impl_->setUpdatesPage(page, std::move(refresh), std::move(focus));
+void DiagnosticsPage::setMaintenanceActions(std::function<void()> reopenOnboarding,
+                                            std::function<void()> restoreDefaults) {
+    impl_->setMaintenanceActions(std::move(reopenOnboarding), std::move(restoreDefaults));
 }
-
-void DiagnosticsPage::showStatus() { impl_->showStatus(); }
-
-void DiagnosticsPage::showUpdates() { impl_->showUpdates(); }
 
 bool DiagnosticsPage::focusTarget(std::string_view target) {
     return impl_->focusTarget(target);

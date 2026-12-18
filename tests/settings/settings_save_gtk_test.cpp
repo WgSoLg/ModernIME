@@ -119,7 +119,7 @@ int main(int argc, char **argv) {
             return target != nullptr && std::string_view(target) == "input-enabled";
         });
         assert(enabled != nullptr);
-        assert(waitUntil([window] { return hasLabel(window, "ModernIME 正在运行"); }));
+        assert(waitUntil([window] { return hasLabel(window, "已激活"); }));
         std::ofstream(slowRemote) << "delay\n";
         const bool initial = gtk_switch_get_active(GTK_SWITCH(enabled));
         const auto started = std::chrono::steady_clock::now();
@@ -143,8 +143,25 @@ int main(int argc, char **argv) {
         });
         assert(scheme && GTK_IS_MENU_BUTTON(scheme));
         modernime::settings::setSettingsChoiceActive(scheme, 1);
+        auto *fuzzyButton = findWidget(window, [](GtkWidget *widget) {
+            const auto *target = static_cast<const char *>(g_object_get_data(
+                G_OBJECT(widget), "modernime-settings-target"));
+            return target && std::string_view(target) == "pinyin.fuzzy";
+        });
+        assert(fuzzyButton && GTK_IS_BUTTON(fuzzyButton));
+        gtk_button_clicked(GTK_BUTTON(fuzzyButton));
+        while (g_main_context_iteration(nullptr, FALSE)) {}
+        GtkWidget *fuzzyDialog = nullptr;
+        auto *toplevels = gtk_window_list_toplevels();
+        for (auto *item = toplevels; item; item = item->next) {
+            if (GTK_IS_DIALOG(item->data) && gtk_widget_get_visible(GTK_WIDGET(item->data))) {
+                fuzzyDialog = GTK_WIDGET(item->data);
+            }
+        }
+        g_list_free(toplevels);
+        assert(fuzzyDialog != nullptr);
         for (const auto &option : modernime::core::kFuzzyPinyinOptions) {
-            auto *control = findWidget(window, [&](GtkWidget *widget) {
+            auto *control = findWidget(fuzzyDialog, [&](GtkWidget *widget) {
                 const auto *target = static_cast<const char *>(g_object_get_data(
                     G_OBJECT(widget), "modernime-settings-target"));
                 return target && std::string_view(target) == option.key;
@@ -153,6 +170,8 @@ int main(int argc, char **argv) {
             assert(gtk_switch_get_active(GTK_SWITCH(control)));
             gtk_switch_set_active(GTK_SWITCH(control), false);
         }
+        gtk_dialog_response(GTK_DIALOG(fuzzyDialog), GTK_RESPONSE_CLOSE);
+        while (g_main_context_iteration(nullptr, FALSE)) {}
         const auto targetWidget = [&](std::string_view name) {
             return findWidget(window, [&](GtkWidget *widget) {
                 const auto *target = static_cast<const char *>(g_object_get_data(G_OBJECT(widget), "modernime-settings-target"));

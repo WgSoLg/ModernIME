@@ -27,7 +27,7 @@ public:
     bool busy=false,restoreMode=false,committing=false,exportNeedsLocation=false;unsigned generation=0;std::string directory,token,retainedSelection;
     std::vector<std::string> supportedComponents;
     Impl(std::function<bool()> ready,std::function<void()> done):canRestore(std::move(ready)),restored(std::move(done)) {
-        root=createSectionCard("","");target(root,"data-bundle");
+        root=createSectionCard("","");gtk_style_context_add_class(gtk_widget_get_style_context(root),"modernime-content-card");target(root,"data-bundle");
         gtk_widget_set_valign(root,GTK_ALIGN_START);
         auto *actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
         exportButton=gtk_button_new_with_label("创建备份");restoreButton=gtk_button_new_with_label("从备份恢复");
@@ -36,6 +36,7 @@ public:
         gtk_box_pack_start(GTK_BOX(actions),exportButton,FALSE,FALSE,0);gtk_box_pack_start(GTK_BOX(actions),restoreButton,FALSE,FALSE,0);
         gtk_box_pack_start(GTK_BOX(root),actions,FALSE,FALSE,0);
         status=label("");target(status,"bundle-status");gtk_label_set_selectable(GTK_LABEL(status),TRUE);
+        gtk_widget_set_no_show_all(status,TRUE);gtk_widget_hide(status);
         gtk_box_pack_start(GTK_BOX(root),status,FALSE,FALSE,0);
         gtk_widget_set_tooltip_text(root,"备份用户数据至本地文件夹，不包含程序、内置资源及词库包。请只恢复自己信任的备份。");
         g_signal_connect(exportButton,"clicked",G_CALLBACK(+[](GtkButton *,gpointer p){static_cast<Impl *>(p)->choose(false);}),this);
@@ -48,6 +49,7 @@ public:
     void state(bool value,const std::string &message) {
         busy=value;gtk_widget_set_sensitive(exportButton,!value);gtk_widget_set_sensitive(restoreButton,!value);
         gtk_label_set_text(GTK_LABEL(status),message.c_str());
+        gtk_widget_set_visible(status,!message.empty());
     }
     void ownDialog(GtkWidget *value) {
         dialog=value;gtk_window_set_destroy_with_parent(GTK_WINDOW(dialog),TRUE);

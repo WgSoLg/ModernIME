@@ -135,9 +135,9 @@ int main(int argc, char **argv) {
         };
         auto *stack = gtk_widget_get_ancestor(theme, GTK_TYPE_STACK);
         assert(stack && wait([&] { return !gtk_stack_get_transition_running(GTK_STACK(stack)); }));
-        pointerClick(find(window, "输入习惯"));
+        pointerClick(find(window, "输入"));
         assert(std::string(gtk_stack_get_visible_child_name(GTK_STACK(stack))) == "input");
-        pointerClick(find(window, "候选与外观"));
+        pointerClick(find(window, "外观"));
         assert(std::string(gtk_stack_get_visible_child_name(GTK_STACK(stack))) == "candidates");
         assert(wait([&] { return !gtk_stack_get_transition_running(GTK_STACK(stack)); }));
         frames(30);

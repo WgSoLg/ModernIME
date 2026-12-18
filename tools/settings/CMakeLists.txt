@@ -103,6 +103,7 @@ add_library(modernime_settings_gtk STATIC
     pages/input_page.cpp
     pages/learning_page.cpp
     pages/overview_page.cpp
+    pages/shortcuts_page.cpp
     pages/updates_page.cpp
 )
 target_include_directories(modernime_settings_gtk PUBLIC

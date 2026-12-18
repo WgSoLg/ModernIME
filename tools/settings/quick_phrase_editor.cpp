@@ -46,6 +46,7 @@ public:
         : path(std::move(file)), notify(std::move(notifyCallback)), reload(std::move(reloadCallback)) {
         detail::GtkWidgetGuard guard(createSectionCard("", ""));
         root = guard.get();
+        gtk_style_context_add_class(gtk_widget_get_style_context(root), "modernime-content-card");
         target(root, "quick-phrases");
         setAccessibleWidgetText(root, "快捷短语", "把常用的固定文本保存为缩写，在快速输入中调用");
         auto *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
