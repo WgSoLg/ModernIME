@@ -28,9 +28,9 @@ struct ClientPalette {
 };
 const ClientPalette &clientPalette(std::string_view key) {
     static constexpr ClientPalette palettes[]{
-        {"pure", "#f4f4f5", "#ffffff", "#ffffff", "#efeff1", "#ffffff",
-         "#1d2026", "#6c727f", "#e0e2e7", "#c9cdd6", "#2c3849", "#ffffff",
-         "#1d2026", "#6c727f", "#f1f2f5", "#eef0f4", "#1e2836", "#d2d8e1", false},
+        {"pure", "#f0f4f9", "#ffffff", "#ffffff", "#eaf0f7", "#ffffff",
+         "#161c26", "#5f6d82", "#d9e2ee", "#c5d1e2", "#1668e3", "#ffffff",
+         "#161c26", "#5f6d82", "#f1f5fa", "#e8f1ff", "#1258c7", "#c4dcff", false},
         {"jade", "#f4f6f5", "#ffffff", "#142921", "#ebf0ed", "#ffffff",
          "#10211a", "#556d62", "#d8e2dd", "#c0d1c9", "#157355", "#ffffff",
          "#eaf4ef", "#96b8aa", "#1d382e", "#204538", "#6ee7c8", "#2f614f", false},
@@ -847,7 +847,7 @@ std::string_view settingsStyles() {
             margin: 12px 0 12px 12px;
             background-color: @modernime_sidebar_color;
             color: @modernime_sidebar_ink;
-            box-shadow: none;
+            box-shadow: 0 1px 3px alpha(@modernime_shadow, 0.05);
             padding: 14px 8px 12px;
         }
 
@@ -1189,7 +1189,7 @@ std::string_view settingsStyles() {
             border: 1px solid alpha(@borders, 0.55);
             border-radius: 12px;
             background-color: @theme_base_color;
-            box-shadow: none;
+            box-shadow: 0 1px 3px alpha(@modernime_shadow, 0.05);
             padding: 4px 20px;
             margin-bottom: 0;
         }
@@ -1633,7 +1633,7 @@ std::string_view settingsStyles() {
         }
 
         /* The production candidate renderer is the focal surface of this workspace. */
-        .modernime-preview-card { border: 1px solid alpha(@borders, 0.55); border-radius: 12px; background-color: @theme_base_color; box-shadow: none; padding: 16px 20px; margin-bottom: 0; }
+        .modernime-preview-card { border: 1px solid alpha(@borders, 0.55); border-radius: 12px; background-color: @theme_base_color; box-shadow: 0 1px 3px alpha(@modernime_shadow, 0.05); padding: 16px 20px; margin-bottom: 0; }
         .modernime-preview-card scrolledwindow,
         .modernime-preview-card viewport,
         .modernime-preview-card drawingarea {
@@ -2347,9 +2347,9 @@ void installSettingsStyles() { applySettingsTheme("pure"); }
 std::array<GdkRGBA, 3> settingsThemeColors(std::string_view theme) {
     if (theme == "system") {
         std::array<GdkRGBA, 3> colors{};
-        gdk_rgba_parse(&colors[0], "#f4f4f5");
+        gdk_rgba_parse(&colors[0], "#f0f4f9");
         gdk_rgba_parse(&colors[1], "#181b22");
-        gdk_rgba_parse(&colors[2], "#2f6feb");
+        gdk_rgba_parse(&colors[2], "#1668e3");
         return colors;
     }
     const auto &palette = clientPalette(theme);
@@ -2441,11 +2441,13 @@ void applySettingsTheme(std::string_view theme) {
     define("warning_color", "#805800");
     define("error_color", "#b83042");
     if (resolved == "pure") {
-        define("modernime_accent_surface", "#eef0f4");
-        define("modernime_hover_color", "#f6f7f9");
-        define("modernime_pressed_color", "#e2e5eb");
-        define("modernime_accent_hover", "#39485e");
-        define("modernime_accent_pressed", "#212b38");
+        define("modernime_accent_surface", "#eaf2ff");
+        define("modernime_hover_color", "#f4f8ff");
+        define("modernime_pressed_color", "#dceaff");
+        define("modernime_accent_hover", "#1158c7");
+        define("modernime_accent_pressed", "#0d47a6");
+        define("modernime_muted_control", "#b8c4d6");
+        define("modernime_shadow", "#0f2240");
     }
     if (palette.dark) {
         define("modernime_shadow", "#050608");
@@ -2477,6 +2479,7 @@ void applySettingsTheme(std::string_view theme) {
         define("warning_color", "#ffe066");
         define("error_color", "#ff9aab");
         css += R"css(
+            .modernime-settings .modernime-sidebar,
             .modernime-settings .modernime-section,
             .modernime-settings .modernime-preview-card,
             .modernime-settings .modernime-preview-stage,

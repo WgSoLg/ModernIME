@@ -39,7 +39,7 @@ core::CandidateTheme matchedCandidateThemeForClient(std::string_view clientTheme
     if (resolved == "obsidian") return core::CandidateTheme::Midnight;
     if (resolved == "dusk") return core::CandidateTheme::Dusk;
     if (resolved == "contrast") return core::CandidateTheme::HighContrast;
-    return core::CandidateTheme::Light;
+    return core::CandidateTheme::ClassicBlue;
 }
 
 void swatchRoundedRect(cairo_t *cr, double x, double y, double width, double height, double radius) {
