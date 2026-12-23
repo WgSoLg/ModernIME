@@ -234,9 +234,11 @@ jobs:
           test "$VERSION_ID" = "26.04"
           test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
           deb="./dist/modernime_${{ needs.resolve-target.outputs.version }}_${{ matrix.arch }}_ubuntu26.04.deb"
-          apt-get install -y --no-install-recommends "$deb"
+          apt-get install -y --no-install-recommends "$deb" python3-gi dbus-daemon
           modernime-settings --version
           apt-get check
+          # Both amd64 and the native ARM runner must load the installed addon and commit text.
+          timeout 90s runuser -u nobody -- /usr/bin/python3 tests/verify_installed_fcitx.py
 
       - name: Upload DEB Artifact
         uses: actions/upload-artifact@v4
