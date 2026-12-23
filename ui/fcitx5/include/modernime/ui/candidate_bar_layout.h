@@ -12,6 +12,8 @@
 
 namespace modernime::ui {
 
+inline constexpr std::size_t kClipboardVisibleRows = 5;
+
 struct Rect final {
     double x = 0.0;
     double y = 0.0;

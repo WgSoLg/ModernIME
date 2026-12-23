@@ -29,6 +29,7 @@ FULL_BASELINE_REQUIRED = [
     "modernime_fcitx5_candidate_list",
     "modernime_candidate_bar_layout",
     "modernime_candidate_bar_renderer",
+    "modernime_wayland_candidate_frame",
     "modernime_update_controller",
     "modernime_runtime_controller",
     "modernime_data_controller",

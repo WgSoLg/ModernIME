@@ -1,4 +1,8 @@
 import Clutter from 'gi://Clutter';
+import Cogl from 'gi://Cogl';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import St from 'gi://St';
 import GObject from 'gi://GObject';
 import Mtk from 'gi://Mtk';
@@ -32,6 +36,19 @@ export class InputPanel extends GObject.Object {
         this.panel.add_style_class_name('kimpanel-popup-boxpointer');
 
         this._cursor = new St.Label({});
+        this.frameActor = new Clutter.Actor({reactive: true, visible: false});
+        this._frameToken = null;
+        this._monitorChangedId = Main.layoutManager.connect('monitors-changed', () => this.updatePosition());
+        this._themeContext = St.ThemeContext.get_for_stage(global.stage);
+        this._scaleChangedId = this._themeContext.connect('notify::scale-factor', () => this.updatePosition());
+        this.frameActor.connect('button-release-event', (actor, event) => {
+            const [stageX, stageY] = event.get_coords();
+            const [valid, x, y] = actor.transform_stage_point(stageX, stageY);
+            if (valid && event.get_button() === 1 && this._frameToken) {
+                this.kimpanel.selectFrame(this._frameToken, x / this._stageScale, y / this._stageScale);
+            }
+            return Clutter.EVENT_STOP;
+        });
 
         this.layout = new St.BoxLayout({
             style_class : 'popup-menu-content',
@@ -69,6 +86,9 @@ export class InputPanel extends GObject.Object {
         if (!this.kimpanel) {
             return;
         }
+        Main.layoutManager.disconnect(this._monitorChangedId);
+        this._themeContext.disconnect(this._scaleChangedId);
+        this._themeContext = null;
         this.kimpanel = null;
         this.layout = null;
         this.upperLayout = null;
@@ -81,8 +101,8 @@ export class InputPanel extends GObject.Object {
         }
         this.panel.destroy();
         this.panel = null;
-        this._cursor.destroy();
-        this._cursor = null;
+        this.frameActor.destroy();
+        this.frameActor = null;
     }
 
     setAuxText(text) {
@@ -217,6 +237,43 @@ export class InputPanel extends GObject.Object {
             this.preeditText.hide();
     }
 
+    showFrame(frame) {
+        this.hide();
+        if (this._frameToken === frame.token) return true;
+        try {
+            const stream = Gio.MemoryInputStream.new_from_bytes(new GLib.Bytes(frame.png));
+            const pixbuf = GdkPixbuf.Pixbuf.new_from_stream(stream, null);
+            const format = pixbuf.get_has_alpha() ? Cogl.PixelFormat.RGBA_8888 : Cogl.PixelFormat.RGB_888;
+            let content;
+            if (Clutter.Image) {
+                content = new Clutter.Image();
+                content.set_data(pixbuf.get_pixels(), format, pixbuf.get_width(),
+                    pixbuf.get_height(), pixbuf.get_rowstride());
+            } else {
+                // Shell 50 (Mutter 18) uses St.ImageContent in place of Clutter.Image.
+                const context = global.stage.get_context().get_backend().get_cogl_context();
+                content = new St.ImageContent({preferred_width: frame.width, preferred_height: frame.height});
+                content.set_data(context, pixbuf.get_pixels(), format, pixbuf.get_width(),
+                    pixbuf.get_height(), pixbuf.get_rowstride());
+            }
+            this.frameActor.set_content(content);
+            this._frameToken = frame.token;
+            this._frameWidth = frame.width;
+            this._frameHeight = frame.height;
+            return true;
+        } catch (error) {
+            this.hideFrame();
+            console.error(`ModernIME candidate image: ${error.message}`);
+            return false;
+        }
+    }
+
+    hideFrame() {
+        this._frameToken = null;
+        this.frameActor?.hide();
+        this.frameActor?.set_content(null);
+    }
+
     updatePosition() {
         let kimpanel = this.kimpanel;
         let x = kimpanel.x;
@@ -243,6 +300,24 @@ export class InputPanel extends GObject.Object {
                 .monitors[global.display.get_monitor_index_for_rect(rect)] ??
             Main.layoutManager.primaryMonitor;
         if (!monitor) {
+            return;
+        }
+        if (this._frameToken && kimpanel.showLookupTable) {
+            const stageScale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+            const monitorScale = global.display.get_monitor_scale(monitor.index);
+            const workarea = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
+            kimpanel.updateViewport(workarea.width / stageScale, monitorScale);
+            this._stageScale = stageScale;
+            const width = this._frameWidth * stageScale;
+            const height = this._frameHeight * stageScale;
+            const below = y + h;
+            const top = below + height <= workarea.y + workarea.height ? below : y - height;
+            this.frameActor.set_size(width, height);
+            this.frameActor.set_position(
+                Math.max(workarea.x, Math.min(x, workarea.x + workarea.width - width)),
+                Math.max(workarea.y, Math.min(top, workarea.y + workarea.height - height)));
+            this.frameActor.show();
+            this.frameActor.get_parent().set_child_above_sibling(this.frameActor, null);
             return;
         }
         let panel_height = this.panel.get_height();

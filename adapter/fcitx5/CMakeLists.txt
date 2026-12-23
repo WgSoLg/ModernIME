@@ -1,6 +1,17 @@
 find_package(Fcitx5Core REQUIRED)
 find_package(Fcitx5Utils REQUIRED)
+find_package(Fcitx5ModuleDBus REQUIRED)
 find_package(Threads REQUIRED)
+
+add_library(modernime_wayland_bridge STATIC src/wayland_candidate_bridge.cpp)
+set_target_properties(modernime_wayland_bridge PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(modernime_wayland_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(modernime_wayland_bridge PUBLIC modernime_ui_layout Fcitx5::Core Fcitx5::Utils PRIVATE Fcitx5::Module::DBus)
+if(MODERNIME_BUILD_LIBIME_PINYIN)
+    target_compile_definitions(modernime_wayland_bridge PRIVATE MODERNIME_HAS_LIBIME_PINYIN)
+    target_link_libraries(modernime_wayland_bridge PRIVATE modernime_pinyin)
+endif()
+modernime_enable_warnings(modernime_wayland_bridge)
 
 add_library(modernime_fcitx5 MODULE
     src/addon.cpp
@@ -21,6 +32,7 @@ endif()
 target_link_libraries(modernime_fcitx5
     PRIVATE
         modernime_core
+        modernime_wayland_bridge
         Fcitx5::Core
         Fcitx5::Utils
         ${CMAKE_DL_LIBS}

@@ -6,6 +6,7 @@ add_library(modernime_ui_layout STATIC
     src/candidate_pagination.cpp
     src/candidate_bar_renderer.cpp
     src/cairo_render_surface.cpp
+    src/wayland_candidate_frame.cpp
 )
 set_target_properties(modernime_ui_layout PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(modernime_ui_layout PUBLIC

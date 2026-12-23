@@ -68,6 +68,29 @@ const Kimpanel2Iface = '<node> \
 </interface> \
 </node>';
 
+const ModernIMEPanelIface = '<node> \
+<interface name="org.modernime.Panel1"> \
+<method name="SetFrame"> \
+    <arg direction="in" type="s" name="token" /> \
+    <arg direction="in" type="i" name="width" /> \
+    <arg direction="in" type="i" name="height" /> \
+    <arg direction="in" type="ay" name="png" /> \
+    <arg direction="in" type="as" name="texts" /> \
+    <arg direction="in" type="i" name="cursor" /> \
+</method> \
+<method name="ClearFrame" /> \
+<signal name="SelectFrame"> \
+    <arg type="s" name="token" /> \
+    <arg type="d" name="x" /> \
+    <arg type="d" name="y" /> \
+</signal> \
+<signal name="ViewportChanged"> \
+    <arg type="d" name="width" /> \
+    <arg type="d" name="scale" /> \
+</signal> \
+</interface> \
+</node>';
+
 const HelperIface = '<node> \
 <interface name="org.fcitx.GnomeHelper"> \
 <method name="LockXkbGroup"> \
@@ -95,6 +118,10 @@ class Kimpanel extends GObject.Object {
         this._helperImpl.export(Gio.DBus.session, '/org/fcitx/GnomeHelper');
         this.current_service = '';
         this.watch_id = 0;
+        this._frameImpl = Gio.DBusExportedObject.wrapJSObject(ModernIMEPanelIface, this);
+        this._frameImpl.export(this.conn, '/org/kde/impanel');
+        this._frameOwner = 0;
+        this._viewport = null;
         this.indicator = new KimIndicator({kimpanel : this});
         this.inputpanel = new InputPanel({kimpanel : this});
         this.menu =
@@ -116,7 +143,7 @@ class Kimpanel extends GObject.Object {
             Gio.DBusSignalFlags.NONE, this._parseSignal.bind(this));
         this.owner_id = Gio.bus_own_name(
             Gio.BusType.SESSION, "org.kde.impanel", Gio.BusNameOwnerFlags.NONE,
-            null, () => this.requestNameFinished(), null);
+            null, () => this.requestNameFinished(), () => this.releaseFrameName());
         this.helper_owner_id =
             Gio.bus_own_name(Gio.BusType.SESSION, "org.fcitx.GnomeHelper",
                              Gio.BusNameOwnerFlags.NONE, null, null, null);
@@ -134,6 +161,7 @@ class Kimpanel extends GObject.Object {
             break;
         case 'RegisterProperties':
             if (this.current_service != sender) {
+                this.clearFrame();
                 this.current_service = sender;
                 if (this.watch_id != 0) {
                     Gio.bus_unwatch_name(this.watch_id);
@@ -173,6 +201,7 @@ class Kimpanel extends GObject.Object {
             this.aux = value[0];
             break;
         case 'UpdateLookupTable':
+            this.clearFrame();
             changed = true;
             this.label = value[0];
             this.table = value[1];
@@ -193,6 +222,7 @@ class Kimpanel extends GObject.Object {
             this.showPreedit = value[0];
             break;
         case 'ShowLookupTable':
+            if (!value[0]) this.clearFrame();
             if (this.showLookupTable != value[0])
                 changed = true;
             this.showLookupTable = value[0];
@@ -204,6 +234,7 @@ class Kimpanel extends GObject.Object {
             break;
         case 'Enable':
             this.enabled = value[0];
+            if (!this.enabled) this.clearFrame();
             if (this.enabled)
                 this.indicator._active();
             else
@@ -215,6 +246,7 @@ class Kimpanel extends GObject.Object {
     }
 
     resetData() {
+        this.clearFrame();
         this.preedit = '';
         this.aux = '';
         this.layoutHint = 0;
@@ -252,6 +284,10 @@ class Kimpanel extends GObject.Object {
         if (this._isDestroyed) {
             return;
         }
+        if (!this._frameOwner) {
+            this._frameOwner = Gio.bus_own_name_on_connection(this.conn, 'org.modernime.Panel',
+                Gio.BusNameOwnerFlags.NONE, () => { this._viewport = null; this.inputpanel.updatePosition(); }, null);
+        }
         this._impl.emit_signal('PanelCreated', null);
         this._impl2.emit_signal('PanelCreated2', null);
     }
@@ -278,6 +314,9 @@ class Kimpanel extends GObject.Object {
             this.settings.disconnect(id);
         this.settings = null;
         this.conn.signal_unsubscribe(this.dbusSignal);
+        this.releaseFrameName();
+        this._frameImpl.unexport();
+        this._frameImpl = null;
         this.conn = null;
         Gio.bus_unown_name(this.owner_id);
         Gio.bus_unown_name(this.helper_owner_id);
@@ -300,12 +339,18 @@ class Kimpanel extends GObject.Object {
         Main.uiGroup.add_child(this.menu.actor);
         this.menu.actor.hide();
         Main.layoutManager.addChrome(this.inputpanel.panel, {});
+        Main.layoutManager.addChrome(this.inputpanel.frameActor, {});
         Main.uiGroup.add_child(this.inputpanel._cursor);
         Main.panel.addToStatusArea('kimpanel', this.indicator);
     }
 
     updateInputPanel() {
         let inputpanel = this.inputpanel;
+        if (this._frame && this.showLookupTable && inputpanel.showFrame(this._frame)) {
+            inputpanel.updatePosition();
+            return;
+        }
+        inputpanel.hideFrame();
 
         this.showAux ? inputpanel.setAuxText(this.aux) : inputpanel.hideAux();
         this.showPreedit ? inputpanel.setPreeditText(this.preedit, this.pos)
@@ -348,9 +393,53 @@ class Kimpanel extends GObject.Object {
         this.table = texts;
         this.cursor = cursor;
         this.layoutHint = layout;
+        // SetFrame is ordered before the standard Kimpanel table on the same
+        // Fcitx connection. Consume it only for that exact page and cursor.
+        const frame = this._pendingFrame;
+        this._pendingFrame = null;
+        this._frame = frame && frame.cursor === cursor && frame.texts.length === texts.length &&
+            frame.texts.every((text, index) => text === texts[index]) ? frame : null;
         this.inputpanel.setVertical(this.isLookupTableVertical());
         this.updateInputPanel();
     }
+    SetFrameAsync(args, invocation) {
+        if (invocation.get_sender() === this.current_service && this._frameOwner) {
+            const [token, width, height, png, texts, cursor] = args;
+            this._pendingFrame = {token, width, height, png, texts, cursor};
+            this._viewport = null;
+        }
+        invocation.return_value(null);
+    }
+
+    ClearFrameAsync(args, invocation) {
+        if (invocation.get_sender() === this.current_service) this.clearFrame();
+        invocation.return_value(null);
+    }
+
+    clearFrame() {
+        this._pendingFrame = null;
+        this._frame = null;
+        this.inputpanel?.hideFrame();
+    }
+
+    releaseFrameName() {
+        if (this._frameOwner) Gio.bus_unown_name(this._frameOwner);
+        this._frameOwner = 0;
+        this.clearFrame();
+    }
+
+    selectFrame(token, x, y) {
+        if (this._frame?.token === token && this._frameImpl) {
+            this._frameImpl.emit_signal('SelectFrame', new GLib.Variant('(sdd)', [token, x, y]));
+        }
+    }
+
+    updateViewport(width, scale) {
+        if (!this._frameOwner || (this._viewport?.width === width && this._viewport?.scale === scale)) return;
+        this._viewport = {width, scale};
+        this._frameImpl.emit_signal('ViewportChanged', new GLib.Variant('(dd)', [width, scale]));
+    }
+
     LockXkbGroup(idx) { Meta.get_backend().lock_layout_group(idx); }
 }
 

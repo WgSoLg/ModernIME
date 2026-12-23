@@ -762,7 +762,8 @@ if(MODERNIME_BUILD_FCITX5)
         ${CMAKE_CURRENT_SOURCE_DIR}/../adapter/fcitx5/include
     )
     target_link_libraries(modernime_clipboard_trigger_tests
-        PRIVATE modernime_core Fcitx5::Core Fcitx5::Utils ${CMAKE_DL_LIBS}
+        PRIVATE modernime_wayland_bridge
+        modernime_core Fcitx5::Core Fcitx5::Utils ${CMAKE_DL_LIBS}
     )
     add_test(NAME modernime_clipboard_trigger
         COMMAND modernime_clipboard_trigger_tests
@@ -800,7 +801,8 @@ if(MODERNIME_BUILD_FCITX5)
         ${CMAKE_CURRENT_SOURCE_DIR}/../adapter/fcitx5/include
     )
     target_link_libraries(modernime_fcitx5_input_panel_tests
-        PRIVATE modernime_core Fcitx5::Core Fcitx5::Utils ${CMAKE_DL_LIBS}
+        PRIVATE modernime_wayland_bridge
+        modernime_core Fcitx5::Core Fcitx5::Utils ${CMAKE_DL_LIBS}
     )
     if(MODERNIME_BUILD_LIBIME_PINYIN)
         target_compile_definitions(modernime_fcitx5_input_panel_tests PRIVATE
@@ -818,7 +820,7 @@ if(MODERNIME_BUILD_FCITX5)
         ../adapter/fcitx5/src/engine.cpp)
     target_include_directories(modernime_typing_features_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../adapter/fcitx5/include)
-    target_link_libraries(modernime_typing_features_tests PRIVATE
+    target_link_libraries(modernime_typing_features_tests PRIVATE modernime_wayland_bridge
         modernime_core Fcitx5::Core Fcitx5::Utils ${CMAKE_DL_LIBS})
     if(Fcitx5Core_VERSION VERSION_GREATER_EQUAL 5.1.2)
         target_compile_definitions(modernime_typing_features_tests PRIVATE MODERNIME_TEST_CURSOR_API=1)
@@ -838,7 +840,8 @@ if(MODERNIME_BUILD_FCITX5)
         ${CMAKE_CURRENT_SOURCE_DIR}/../adapter/fcitx5/include
     )
     target_link_libraries(modernime_key_translation_tests
-        PRIVATE modernime_core Fcitx5::Core Fcitx5::Utils ${CMAKE_DL_LIBS}
+        PRIVATE modernime_wayland_bridge
+        modernime_core Fcitx5::Core Fcitx5::Utils ${CMAKE_DL_LIBS}
     )
     add_test(NAME modernime_key_translation
         COMMAND modernime_key_translation_tests
@@ -862,7 +865,8 @@ if(MODERNIME_BUILD_FCITX5)
         ${CMAKE_CURRENT_SOURCE_DIR}/../adapter/fcitx5/include
     )
     target_link_libraries(modernime_adapter_recovery_tests
-        PRIVATE modernime_core Fcitx5::Core Fcitx5::Config Fcitx5::Utils SQLite::SQLite3 LMDB::LMDB ${CMAKE_DL_LIBS} pthread
+        PRIVATE modernime_wayland_bridge
+        modernime_core Fcitx5::Core Fcitx5::Config Fcitx5::Utils SQLite::SQLite3 LMDB::LMDB ${CMAKE_DL_LIBS} pthread
     )
     if(MODERNIME_BUILD_LIBIME_PINYIN)
         target_compile_definitions(modernime_adapter_recovery_tests PRIVATE
@@ -935,6 +939,10 @@ if(MODERNIME_BUILD_UI_LAYOUT_TESTS)
     target_link_libraries(modernime_candidate_reading_hint_tests PRIVATE modernime_core)
     add_test(NAME modernime_candidate_reading_hint COMMAND modernime_candidate_reading_hint_tests)
 
+    add_executable(modernime_wayland_candidate_frame_tests ui/wayland_candidate_frame_test.cpp)
+    target_link_libraries(modernime_wayland_candidate_frame_tests PRIVATE modernime_ui_layout)
+    add_test(NAME modernime_wayland_candidate_frame COMMAND modernime_wayland_candidate_frame_tests)
+
     add_executable(modernime_cairo_surface_tests ui/cairo_surface_test.cpp)
     target_include_directories(modernime_cairo_surface_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../ui/fcitx5/include
@@ -972,6 +980,7 @@ if(MODERNIME_BUILD_UI_LAYOUT_TESTS)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../tools/settings/include
             )
             target_link_libraries(modernime_ui_addon_tests PRIVATE
+                modernime_wayland_bridge
                 modernime_ui_layout
                 modernime_core
                 Fcitx5::Core

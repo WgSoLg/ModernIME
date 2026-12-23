@@ -4,6 +4,7 @@
 #include "modernime/core/input_compatibility.h"
 #include "modernime/fcitx5/backend_service.h"
 #include "modernime/fcitx5/engine.h"
+#include "modernime/fcitx5/wayland_candidate_bridge.h"
 
 #ifdef MODERNIME_HAS_LIBIME_PINYIN
 #include "modernime/pinyin/pinyin_candidate_provider.h"
@@ -335,6 +336,7 @@ private:
 // Heavyweight resources created once per input method engine and shared by
 // every input context.
 struct FcitxEngineResources final {
+    std::shared_ptr<WaylandCandidateBridge> waylandBridge;
     std::shared_ptr<const core::ComponentLookup> componentLookup;
     std::shared_ptr<const core::CandidateFilterIndex> candidateFilter;
     std::function<std::shared_ptr<const core::ComponentLookup>()> componentLookupLoader;
@@ -355,6 +357,12 @@ public:
         contextCache_ = contextCache;
     }
 
+    void setAppearance(std::shared_ptr<WaylandCandidateBridge> bridge,
+                       const core::ModernIMESettings &settings) {
+        waylandBridge_ = std::move(bridge);
+        appearance_ = settings;
+    }
+    void updateAppearance(const core::ModernIMESettings &settings) { appearance_ = settings; }
     void publishPage(const core::CandidatePage &page) override;
     void commit(std::string_view text) override;
     std::optional<TextEditContext> textEditContext() const override;
@@ -368,6 +376,8 @@ private:
     fcitx::InputContext *inputContext_;
     ModernIMEController *controller_ = nullptr;
     SurroundingContextCache *contextCache_ = nullptr;
+    std::shared_ptr<WaylandCandidateBridge> waylandBridge_;
+    core::ModernIMESettings appearance_;
 };
 
 class FcitxInputContextState final : public fcitx::InputContextProperty {

@@ -8,7 +8,6 @@
 namespace modernime::ui {
 namespace {
 
-constexpr std::size_t kClipboardVisibleRows = 5;
 
 std::size_t nextUtf8Boundary(std::string_view value, std::size_t offset) {
     if (offset >= value.size()) {

@@ -381,10 +381,17 @@ void FcitxEngineHost::publishPage(const core::CandidatePage &page) {
             ? preedit.textLength()
             : std::min(page.preeditCursor, preedit.textLength());
     preedit.setCursor(static_cast<int>(requestedCursor));
-    if (page.items.empty()) {
+    const bool privatePanel = waylandBridge_ && waylandBridge_->connected();
+    const bool sensitivePanel = privatePanel && inputContext_->capabilityFlags().testAny(
+        fcitx::CapabilityFlag::PasswordOrSensitive);
+    if (privatePanel && inputContext_->capabilityFlags().test(fcitx::CapabilityFlag::Password)) {
+        preedit = fcitx::Text();
+    }
+    if (page.items.empty() || sensitivePanel) {
         inputContext_->inputPanel().reset();
-        inputContext_->inputPanel().setPreedit(preedit);
+        if (!privatePanel) inputContext_->inputPanel().setPreedit(preedit);
         inputContext_->inputPanel().setClientPreedit(preedit);
+        if (waylandBridge_) waylandBridge_->publish(*inputContext_, appearance_);
         inputContext_->updatePreedit();
         // immediate=true 让候选面板更新在本键处理内同步送达 UI addon，
         // 不再等事件循环的 defer event 下一轮才 flush。
@@ -430,9 +437,10 @@ void FcitxEngineHost::publishPage(const core::CandidatePage &page) {
     }
     candidates->setPageBoundaries(std::move(boundaries), false);
 
-    inputContext_->inputPanel().setPreedit(preedit);
+    inputContext_->inputPanel().setPreedit(privatePanel ? fcitx::Text() : preedit);
     inputContext_->inputPanel().setClientPreedit(preedit);
     inputContext_->inputPanel().setCandidateList(std::move(candidates));
+    if (waylandBridge_) waylandBridge_->publish(*inputContext_, appearance_);
     inputContext_->updatePreedit();
     // immediate=true 让候选面板更新在本键处理内同步送达 UI addon，
     // 不再等事件循环的 defer event 下一轮才 flush。
@@ -553,6 +561,7 @@ FcitxInputContextState::FcitxInputContextState(
     }
     controller_.setClipboardFavoriteHandler(resources.clipboardFavoriteHandler);
     host_.setController(controller_, &surroundingContext_);
+    host_.setAppearance(resources.waylandBridge, settings);
     controller_.setActive(settings.defaultMode == core::InputMode::Chinese);
 }
 
@@ -592,6 +601,7 @@ void FcitxInputContextState::applySettings(
 #else
     (void)settings;
 #endif
+    host_.updateAppearance(settings);
     controller().setOptions(controllerOptions(settings));
     settingsGeneration_ = generation;
 }
@@ -620,6 +630,7 @@ ModernIMEInputMethod::ModernIMEInputMethod(fcitx::AddonManager *manager,
           return new FcitxInputContextState(inputContext, settings_,
                                             resources_, settingsGeneration_);
       }) {
+    if (instance_) resources_.waylandBridge = std::make_shared<WaylandCandidateBridge>(*instance_);
     {
         std::weak_ptr<bool> weakAlive = auxOwnerAlive_;
         resources_.componentLookupLoader = [this, weakAlive]() -> std::shared_ptr<const core::ComponentLookup> {
@@ -762,9 +773,11 @@ ModernIMEInputMethod::ModernIMEInputMethod(fcitx::AddonManager *manager,
                     observeCompatibility(ic);
                     if (auto *contextState = state(ic)) {
                         contextState->invalidateSurroundingContext();
-                        contextState->controller().setSensitive(
-                            ic->capabilityFlags().test(fcitx::CapabilityFlag::Password) ||
-                            ic->capabilityFlags().test(fcitx::CapabilityFlag::Sensitive));
+                        const bool sensitive = ic->capabilityFlags().testAny(fcitx::CapabilityFlag::PasswordOrSensitive);
+                        if (sensitive && resources_.waylandBridge && resources_.waylandBridge->connected()) {
+                            contextState->controller().resetPreedit();
+                        }
+                        contextState->controller().setSensitive(sensitive);
                     }
                 }
                 if (ic != nullptr &&
@@ -1492,6 +1505,11 @@ void ModernIMEInputMethod::ensurePinyinResources() {
 void ModernIMEInputMethod::keyEvent(const fcitx::InputMethodEntry &,
                                     fcitx::KeyEvent &event) {
     InputDispatchTimer timing{*compatibility_, event};
+    if (resources_.waylandBridge && resources_.waylandBridge->connected() &&
+        event.inputContext()->capabilityFlags().test(fcitx::CapabilityFlag::Password)) {
+        shiftPressed_ = false;
+        return;
+    }
     wakeClipboardPolling();
     consumeClipboardSnapshot();
     if (event.isRelease()) {
