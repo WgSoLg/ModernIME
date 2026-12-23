@@ -62,6 +62,11 @@ elif tool not in ("gnome-shell", "gio", "gtk-update-icon-cache", "xdg-user-dir")
 
 
 class GnomePanelRuntimeTest(unittest.TestCase):
+    def test_ubuntu_lts_shell_versions_supported(self):
+        meta = ROOT / "data/extensions/kimpanel@kde.org/metadata.json"
+        versions = json.loads(meta.read_text())["shell-version"]
+        self.assertTrue({"46", "50"}.issubset(versions))
+
     @unittest.skipUnless(shutil.which("gjs"), "GNOME JavaScript runtime unavailable")
     def test_enable_before_properties_falls_back_to_inactive_icon(self):
         source = (ROOT / "data/extensions/kimpanel@kde.org/indicator.js").read_text()

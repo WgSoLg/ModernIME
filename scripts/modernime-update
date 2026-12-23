@@ -157,8 +157,8 @@ def select_asset(version, channel):
     release_version = release.get("VERSION_ID", "")
     codename = release.get("VERSION_CODENAME", "").lower()
     if channel == "deb":
-        if distro == "ubuntu" and release_version == "24.04":
-            return f"modernime_{version}_{deb_arch}_ubuntu24.04.deb"
+        if distro == "ubuntu" and release_version in {"24.04", "26.04"}:
+            return f"modernime_{version}_{deb_arch}_ubuntu{release_version}.deb"
         if distro == "debian" and (release_version == "12" or codename == "bookworm"):
             return f"modernime_{version}_{deb_arch}_debian12.deb"
         if distro == "debian" and (release_version == "13" or codename == "trixie"):

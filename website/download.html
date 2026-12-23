@@ -38,7 +38,7 @@
     <section class="download-section page-width" id="install" aria-labelledby="platform-title">
       <div class="download-section-heading" id="platforms"><h2 id="platform-title">你使用哪一种系统？</h2><p>支持 x86_64 与 ARM64（aarch64），在系统「关于」中可查看。</p></div>
       <div class="download-platforms" role="tablist" aria-label="选择发行版">
-        <button id="install-tab-ubuntu" role="tab" type="button" aria-selected="true" aria-controls="install-panel" data-install="ubuntu"><span class="platform-name">Ubuntu <span class="platform-version">24.04 LTS</span></span><span class="platform-architecture">amd64 / arm64</span></button>
+        <button id="install-tab-ubuntu" role="tab" type="button" aria-selected="true" aria-controls="install-panel" data-install="ubuntu"><span class="platform-name">Ubuntu <span class="platform-version">24.04 / 26.04 LTS</span></span><span class="platform-architecture">amd64 / arm64</span></button>
         <button id="install-tab-debian" role="tab" type="button" aria-selected="false" aria-controls="install-panel" tabindex="-1" data-install="debian"><span class="platform-name">Debian <span class="platform-version">12 / 13</span></span><span class="platform-architecture">amd64 / arm64</span></button>
         <button id="install-tab-fedora" role="tab" type="button" aria-selected="false" aria-controls="install-panel" tabindex="-1" data-install="fedora"><span class="platform-name">Fedora <span class="platform-version">41 / 42</span></span><span class="platform-architecture">x86_64 / aarch64</span></button>
         <button id="install-tab-openeuler" role="tab" type="button" aria-selected="false" aria-controls="install-panel" tabindex="-1" data-install="openeuler"><span class="platform-name">openEuler <span class="platform-version">24.09</span></span><span class="platform-architecture">x86_64 / aarch64</span></button>
@@ -49,7 +49,7 @@
         <div class="download-install-copy">
           <span class="download-badge" id="install-badge">签名软件源</span>
           <h3 id="install-heading">通过 APT 软件源安装</h3>
-          <p id="install-support">适用于 Ubuntu 24.04（noble）amd64 / arm64。</p>
+          <p id="install-support">适用于 Ubuntu 24.04（noble）和 26.04（resolute）amd64 / arm64。</p>
           <fieldset class="download-stage"><legend>你是第一次使用吗？</legend><label><input type="radio" name="install-stage" value="new" checked><span>首次安装</span></label><label><input type="radio" name="install-stage" value="update"><span>已有 ModernIME</span></label></fieldset>
           <p class="download-instruction" id="install-prerequisite">首次安装需配置独立签名密钥与软件源。复制命令后，在终端执行。</p>
           <p class="download-update-note" id="install-update-note" hidden>也可在设置客户端搜索「检查更新」，按提示下载并更新。</p>
@@ -61,8 +61,13 @@
 set -eu
 . /etc/os-release
 ARCH=$(dpkg --print-architecture)
-if [ &quot;$ID&quot; != ubuntu ] || [ &quot;$VERSION_ID&quot; != 24.04 ] || { [ &quot;$ARCH&quot; != amd64 ] &amp;&amp; [ &quot;$ARCH&quot; != arm64 ]; }; then
-  echo &#x27;此软件源仅适用于 Ubuntu 24.04 (amd64 / arm64)，请参阅源码构建说明。&#x27; &gt;&amp;2
+case &quot;$ID:$VERSION_ID&quot; in
+  ubuntu:24.04) SUITE=noble ;;
+  ubuntu:26.04) SUITE=resolute ;;
+  *) echo &#x27;请选择与当前发行版匹配的安装说明。&#x27; &gt;&amp;2; exit 1 ;;
+esac
+if [ &quot;$ARCH&quot; != amd64 ] &amp;&amp; [ &quot;$ARCH&quot; != arm64 ]; then
+  echo &#x27;此软件源仅提供 amd64 / arm64 架构的包，请参阅源码构建说明。&#x27; &gt;&amp;2
   exit 1
 fi
 sudo install -d -m 0755 /usr/share/keyrings
@@ -70,10 +75,10 @@ key_file=$(mktemp)
 trap &#x27;rm -f &quot;$key_file&quot;&#x27; EXIT
 curl -fsSL https://wgsolg.github.io/ModernIME/apt/modernime-archive-keyring.gpg -o &quot;$key_file&quot;
 sudo install -m 0644 &quot;$key_file&quot; /usr/share/keyrings/modernime-archive-keyring.gpg
-sudo tee /etc/apt/sources.list.d/modernime.sources &gt;/dev/null &lt;&lt;&#x27;REPO&#x27;
+sudo tee /etc/apt/sources.list.d/modernime.sources &gt;/dev/null &lt;&lt;REPO
 Types: deb
 URIs: https://wgsolg.github.io/ModernIME/apt
-Suites: noble
+Suites: $SUITE
 Components: main
 Architectures: amd64 arm64
 Signed-By: /usr/share/keyrings/modernime-archive-keyring.gpg

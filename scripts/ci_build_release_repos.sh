@@ -96,11 +96,13 @@ fi
 cand_ver=$(dpkg-deb -f "$noble_amd64_deb" Version)
 
 declare -A apt_suite_flags=(
+    [resolute]="--resolute-deb"
     [noble]="--noble-deb"
     [bookworm]="--bookworm-deb"
     [trixie]="--trixie-deb"
 )
 declare -A apt_distro_tags=(
+    [resolute]="ubuntu26.04"
     [noble]="ubuntu24.04"
     [bookworm]="debian12"
     [trixie]="debian13"
@@ -110,7 +112,7 @@ declare -a apt_debs_args=()
 declare -a apt_arches=()
 declare -a built_apt_suites=()
 
-for suite in noble bookworm trixie; do
+for suite in noble resolute bookworm trixie; do
     dtag="${apt_distro_tags[$suite]}"
     flag="${apt_suite_flags[$suite]}"
     suite_has_current=false

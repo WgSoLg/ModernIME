@@ -16,14 +16,15 @@ ModernIME 推荐在下列已支持的系统使用 **签名 APT / DNF 软件源**
 
 | 资产文件名 / 仓库渠道 | 适配发行版与代号 | 架构 | 最低系统要求与支持边界 |
 |---|---|---|---|
-| `modernime_0.2.20_{amd64,arm64}_ubuntu24.04.deb` | Ubuntu 24.04 LTS (`noble`) | `amd64`, `arm64` | glibc ≥ 2.39, Fcitx5 ≥ 5.1.7, LibIME ≥ 1.1.5 |
-| `modernime_0.2.20_{amd64,arm64}_debian13.deb` | Debian 13 (`trixie`) | `amd64`, `arm64` | glibc ≥ 2.40, Fcitx5 ≥ 5.1.12, LibIME ≥ 1.1.10 |
-| `modernime_0.2.20_{amd64,arm64}_debian12.deb` | Debian 12 (`bookworm`) | `amd64`, `arm64` | glibc ≥ 2.36, Fcitx5 ≥ 5.0.21, LibIME ≥ 1.0.16 |
-| `modernime-0.2.20-1.fc42.{x86_64,aarch64}.rpm` | Fedora 42 (`fc42`) | `x86_64`, `aarch64` | glibc ≥ 2.41, Fcitx5 ≥ 5.1.12, LibIME ≥ 1.1.10 |
-| `modernime-0.2.20-1.fc41.{x86_64,aarch64}.rpm` | Fedora 41 (`fc41`) | `x86_64`, `aarch64` | glibc ≥ 2.40, Fcitx5 ≥ 5.1.x, LibIME ≥ 1.1.x |
-| `modernime-0.2.20-1.oe24.{x86_64,aarch64}.rpm` | openEuler 24.09 (`oe2409` 官方验证)<br>openEuler 24.03 SP4（需配置 24.09 EPOL 扩展源） | `x86_64`, `aarch64` | glibc ≥ 2.38, Fcitx5 ≥ 5.0.14 (EPOL), LibIME ≥ 1.0.11 |
-| `modernime-0.2.20-1-x86_64.pkg.tar.zst` | Arch Linux / Manjaro / EndeavourOS | `x86_64`（ARM64 附 `PKGBUILD`） | Fcitx5 ≥ 5.0.14, LibIME ≥ 1.0.11, GTK3 ≥ 3.24 |
-| `modernime-0.2.20-linux-{x86_64,aarch64}.tar.gz` | Linux 便携免编译包 | `x86_64`, `aarch64` | glibc ≥ 2.34, libstdc++ ≥ 3.4.30, Fcitx5 |
+| `modernime_0.2.21_{amd64,arm64}_ubuntu26.04.deb` | Ubuntu 26.04 LTS (`resolute`) | `amd64`, `arm64` | Ubuntu 26.04 原生构建，依赖由 APT 解析 |
+| `modernime_0.2.21_{amd64,arm64}_ubuntu24.04.deb` | Ubuntu 24.04 LTS (`noble`) | `amd64`, `arm64` | glibc ≥ 2.39, Fcitx5 ≥ 5.1.7, LibIME ≥ 1.1.5 |
+| `modernime_0.2.21_{amd64,arm64}_debian13.deb` | Debian 13 (`trixie`) | `amd64`, `arm64` | glibc ≥ 2.40, Fcitx5 ≥ 5.1.12, LibIME ≥ 1.1.10 |
+| `modernime_0.2.21_{amd64,arm64}_debian12.deb` | Debian 12 (`bookworm`) | `amd64`, `arm64` | glibc ≥ 2.36, Fcitx5 ≥ 5.0.21, LibIME ≥ 1.0.16 |
+| `modernime-0.2.21-1.fc42.{x86_64,aarch64}.rpm` | Fedora 42 (`fc42`) | `x86_64`, `aarch64` | glibc ≥ 2.41, Fcitx5 ≥ 5.1.12, LibIME ≥ 1.1.10 |
+| `modernime-0.2.21-1.fc41.{x86_64,aarch64}.rpm` | Fedora 41 (`fc41`) | `x86_64`, `aarch64` | glibc ≥ 2.40, Fcitx5 ≥ 5.1.x, LibIME ≥ 1.1.x |
+| `modernime-0.2.21-1.oe24.{x86_64,aarch64}.rpm` | openEuler 24.09 (`oe2409` 官方验证)<br>openEuler 24.03 SP4（需配置 24.09 EPOL 扩展源） | `x86_64`, `aarch64` | glibc ≥ 2.38, Fcitx5 ≥ 5.0.14 (EPOL), LibIME ≥ 1.0.11 |
+| `modernime-0.2.21-1-x86_64.pkg.tar.zst` | Arch Linux / Manjaro / EndeavourOS | `x86_64`（ARM64 附 `PKGBUILD`） | Fcitx5 ≥ 5.0.14, LibIME ≥ 1.0.11, GTK3 ≥ 3.24 |
+| `modernime-0.2.21-linux-{x86_64,aarch64}.tar.gz` | Linux 便携免编译包 | `x86_64`, `aarch64` | glibc ≥ 2.34, libstdc++ ≥ 3.4.30, Fcitx5 |
 | 源码构建 (`./install.sh`) | 任意 Linux (含 RISC-V 等) | 全架构 | C++20, CMake ≥ 3.24, GCC ≥ 10, Fcitx5-devel |
 
 > 所有 GitHub Releases 二进制资产均通过 `SHA256SUMS.txt` 及其独立 GPG 签名 `SHA256SUMS.txt.sig` 校验；APT / DNF / Pacman 软件源配置与签名公钥托管于官方网站软件源目录。
@@ -32,7 +33,7 @@ ModernIME 推荐在下列已支持的系统使用 **签名 APT / DNF 软件源**
 
 **方式 A：配置签名 APT 仓库（推荐，支持 `apt upgrade` 持续升级与版本回退）**
 
-ModernIME 采用符合现代 Debian 安全规范的 **Deb822 `.sources` 格式**与独立 `Signed-By` 密钥环（不使用已废弃的 `apt-key` 或全局信任锚），提供 **Ubuntu 24.04 (`noble`)**、**Debian 13 (`trixie`)**、**Debian 12 (`bookworm`)** 的 `amd64` 与 `arm64` 双架构预编译软件源；仓库提供持久化签名密钥指纹核验与双密钥平滑轮换机制（详见 [`packaging/keys/README.md`](packaging/keys/README.md)）：
+ModernIME 采用符合现代 Debian 安全规范的 **Deb822 `.sources` 格式**与独立 `Signed-By` 密钥环（不使用已废弃的 `apt-key` 或全局信任锚），提供 **Ubuntu 24.04 (`noble`) / 26.04 (`resolute`)**、**Debian 13 (`trixie`)**、**Debian 12 (`bookworm`)** 的 `amd64` 与 `arm64` 双架构预编译软件源；仓库提供持久化签名密钥指纹核验与双密钥平滑轮换机制（详见 [`packaging/keys/README.md`](packaging/keys/README.md)）：
 
 ```bash
 # 1. 下载并核验独立 GPG 签名密钥环（二进制 OpenPGP 格式，仅授权给 ModernIME 源）
@@ -45,10 +46,10 @@ sudo chmod 0644 /usr/share/keyrings/modernime-archive-keyring.gpg
 gpg --show-keys --with-fingerprint /usr/share/keyrings/modernime-archive-keyring.gpg
 curl -fsSL https://wgsolg.github.io/ModernIME/apt/KEY-FINGERPRINTS.txt
 
-# 2. 写入 Deb822 仓库配置（自动匹配 Ubuntu 24.04 noble / Debian 13 trixie / Debian 12 bookworm）
-SUITE="$(. /etc/os-release && echo "${VERSION_CODENAME:-noble}")"
+# 2. 写入 Deb822 仓库配置（自动匹配 Ubuntu 24.04 noble / 26.04 resolute / Debian 13 trixie / Debian 12 bookworm）
+SUITE="$(. /etc/os-release && echo "${VERSION_CODENAME:-}")"
 case "${SUITE}" in
-  noble|trixie|bookworm) ;;
+  noble|resolute|trixie|bookworm) ;;
   *) echo "当前发行版代号 (${SUITE}) 不在预编译 APT 仓库支持范围内，请改用便携包或源码构建 ./install.sh" >&2 ;;
 esac
 sudo tee /etc/apt/sources.list.d/modernime.sources >/dev/null <<EOF
@@ -416,7 +417,7 @@ export FCITX_ADDON_DIRS="$HOME/.local/lib64/fcitx5:/usr/lib64/fcitx5"
 
 进入「更新与安装」页面时只读取本地缓存。点击「检查更新」后，通过 HTTPS 查询 GitHub 官方仓库的最新正式发布，无需刷新系统软件源或输入管理员密码。发现新版后主按钮变为「下载更新」，下载匹配当前安装渠道的官方安装包并核对 SHA256；检查详情中仍可重新查询。下载完成后点击「重启并更新」，客户端沿用原安装前缀和渠道完成安装，随后重启输入法并重新打开设置。存在未保存的设置时，先选择保存、放弃或暂不更新。检查与下载在后台进行，不阻塞界面，也不请求管理员密码。
 
-网络失败或发布信息无效时会显示原因，不把旧缓存当作本次成功检查的结果。安装渠道从正在运行的客户端目录识别，支持用户安装目录与自定义前缀。下载或安装失败时，简短原因直接显示在更新卡片中，完整诊断保留在「检查详情」；底部通知保持单行，5 秒后自动消失。安装失败会保留已下载的安装包，可重试安装。DEB 使用 APT 安装下载的本地包，RPM 使用 DNF 并保留签名校验，脚本安装调用发布包的一键安装程序及原有备份流程，不自动跨渠道覆盖。系统包安装时仍使用系统原有授权机制。当前预编译资产面向 Linux x86_64，DEB 对应 Ubuntu 24.04、RPM 对应 openEuler 24.03/24.09，便携包要求 glibc 2.34 及匹配运行库；没有兼容包时说明原因，不盲目安装。需要在终端升级时可执行：
+网络失败或发布信息无效时会显示原因，不把旧缓存当作本次成功检查的结果。安装渠道从正在运行的客户端目录识别，支持用户安装目录与自定义前缀。下载或安装失败时，简短原因直接显示在更新卡片中，完整诊断保留在「检查详情」；底部通知保持单行，5 秒后自动消失。安装失败会保留已下载的安装包，可重试安装。DEB 使用 APT 安装下载的本地包，RPM 使用 DNF 并保留签名校验，脚本安装调用发布包的一键安装程序及原有备份流程，不自动跨渠道覆盖。系统包安装时仍使用系统原有授权机制。当前预编译资产面向 Linux x86_64，DEB 对应 Ubuntu 24.04 / 26.04、RPM 对应 openEuler 24.03/24.09，便携包要求 glibc 2.34 及匹配运行库；没有兼容包时说明原因，不盲目安装。需要在终端升级时可执行：
 
 ```bash
 # Ubuntu / Debian
@@ -741,7 +742,7 @@ MODERNIME_BUILD_DIR="$HOME/.cache/modernime-build" \
 
 ### 1. Ubuntu / Debian (DEB 原生包)
 
-- **升级**：下载与当前操作系统版本及架构严格匹配的 DEB 包（`ubuntu24.04` / `debian13` / `debian12`），使用 APT 执行事务升级以自动校验并补齐可能的新依赖：
+- **升级**：下载与当前操作系统版本及架构严格匹配的 DEB 包（`ubuntu24.04` / `ubuntu26.04` / `debian13` / `debian12`），使用 APT 执行事务升级以自动校验并补齐可能的新依赖：
   ```bash
   sudo apt-get install --reinstall ./modernime_<new_version>_<arch>_<distro>.deb
   ```
@@ -808,6 +809,10 @@ modernime-session-init --remove-gnome-extension
 已完成任务的过程报告与旧计划通过[历史资料索引](docs/历史资料索引.md)追溯；现行规范、接口和版本说明继续保留在 `docs/`。
 
 ## 版本更新记录
+
+### v0.2.21（2026-12-23）
+
+新增 Ubuntu 26.04 原生 DEB、独立 APT 套件和 GNOME Shell 50 候选面板支持，继续支持 24.04。详见 [v0.2.21 发布说明](docs/releases/v0.2.21-发布说明.md)。
 
 ### v0.2.20（2026-12-18）
 

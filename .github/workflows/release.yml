@@ -147,7 +147,7 @@ jobs:
           path: dist/*.deb
 
   build-debian:
-    name: Build Debian DEB (${{ matrix.distro_tag }} / ${{ matrix.arch }})
+    name: Build native DEB (${{ matrix.distro_tag }} / ${{ matrix.arch }})
     needs: [resolve-target]
     runs-on: ${{ matrix.runner }}
     container:
@@ -156,6 +156,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - runner: ubuntu-24.04
+            container: ubuntu:26.04
+            distro_tag: ubuntu26.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            container: ubuntu:26.04
+            distro_tag: ubuntu26.04
+            arch: arm64
           - runner: ubuntu-24.04
             container: debian:trixie
             distro_tag: debian13
@@ -173,7 +181,7 @@ jobs:
             distro_tag: debian12
             arch: arm64
     steps:
-      - name: Install Debian build dependencies
+      - name: Install native DEB build dependencies
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
@@ -217,6 +225,18 @@ jobs:
           dpkg-deb -I "dist/${TARGET_NAME}"
           dpkg-deb -c "dist/${TARGET_NAME}" | grep -F "modernime_fcitx5.so" >/dev/null
           dpkg-deb -c "dist/${TARGET_NAME}" | grep -F "modernime-settings" >/dev/null
+
+      - name: Verify native Ubuntu 26.04 installation
+        if: matrix.distro_tag == 'ubuntu26.04'
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          test "$VERSION_ID" = "26.04"
+          test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+          deb="./dist/modernime_${{ needs.resolve-target.outputs.version }}_${{ matrix.arch }}_ubuntu26.04.deb"
+          apt-get install -y --no-install-recommends "$deb"
+          modernime-settings --version
+          apt-get check
 
       - name: Upload DEB Artifact
         uses: actions/upload-artifact@v4
@@ -778,6 +798,8 @@ jobs:
           for deb_pat in \
             "modernime_*_amd64_ubuntu24.04.deb" \
             "modernime_*_arm64_ubuntu24.04.deb" \
+            "modernime_*_amd64_ubuntu26.04.deb" \
+            "modernime_*_arm64_ubuntu26.04.deb" \
             "modernime_*_amd64_debian13.deb" \
             "modernime_*_arm64_debian13.deb" \
             "modernime_*_amd64_debian12.deb" \
@@ -977,6 +999,21 @@ jobs:
           if [ -n "$prev_pages" ]; then
             git worktree remove --force "$prev_pages" || true
           fi
+
+      - name: Verify Ubuntu 26.04 APT index and payloads
+        run: |
+          set -euo pipefail
+          suite=pages-site/apt/dists/resolute
+          test -s "$suite/InRelease"
+          grep -Fxq 'Codename: resolute' "$suite/Release"
+          version="${{ needs.resolve-target.outputs.version }}"
+          for arch in amd64 arm64; do
+            index="$suite/main/binary-$arch/Packages"
+            grep -Fxq "Version: $version" "$index"
+            pool="pool/resolute/main/m/modernime/modernime_${version}_${arch}.deb"
+            grep -Fxq "Filename: $pool" "$index"
+            cmp "pages-site/apt/$pool" "release-assets/modernime_${version}_${arch}_ubuntu26.04.deb"
+          done
 
       - name: Verify Production-Signed Release RPM & Pages Byte Identity
         run: |
@@ -1183,6 +1220,7 @@ jobs:
               return "—"
 
           rows = [
+              ("**Ubuntu 26.04 LTS**", link(f"modernime_{ver}_amd64_ubuntu26.04.deb", "下载 DEB"), link(f"modernime_{ver}_arm64_ubuntu26.04.deb", "下载 DEB")),
               ("**Ubuntu 24.04 LTS**", link(f"modernime_{ver}_amd64_ubuntu24.04.deb", "下载 DEB"), link(f"modernime_{ver}_arm64_ubuntu24.04.deb", "下载 DEB")),
               ("**Debian 13** *(Trixie)*", link(f"modernime_{ver}_amd64_debian13.deb", "下载 DEB"), link(f"modernime_{ver}_arm64_debian13.deb", "下载 DEB")),
               ("**Debian 12** *(Bookworm)*", link(f"modernime_{ver}_amd64_debian12.deb", "下载 DEB"), link(f"modernime_{ver}_arm64_debian12.deb", "下载 DEB")),

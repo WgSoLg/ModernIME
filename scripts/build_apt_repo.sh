@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build_apt_repo.sh — Generates a signed multi-suite (jammy, noble, bookworm, trixie)
+# build_apt_repo.sh — Generates a signed multi-suite (jammy, noble, resolute, bookworm, trixie)
 # and multi-arch (amd64, arm64) APT repository for ModernIME.
 # Enforces architecture isolation, dpkg version monotonicity, SHA256 checksums,
 # InRelease + Release.gpg signing (supporting persistent keys and dual-key rotation),
@@ -23,6 +23,7 @@ ephemeral_gpg=false
 prev_version=""
 
 declare -a jammy_debs=()
+declare -a resolute_debs=()
 declare -a noble_debs=()
 declare -a bookworm_debs=()
 declare -a trixie_debs=()
@@ -32,7 +33,7 @@ usage() {
     cat <<'EOF'
 Usage:
   build_apt_repo.sh --output-dir DIR [--deb FILE]... [--jammy-deb FILE]... [--noble-deb FILE]...
-                    [--bookworm-deb FILE]... [--trixie-deb FILE]...
+                    [--resolute-deb FILE]... [--bookworm-deb FILE]... [--trixie-deb FILE]...
                     [--arch amd64|arm64] [--arches amd64,arm64] [--prev-version VER]
                     [--gpg-home DIR] [--gpg-key-id ID] [--gpg-private-key-file FILE]
                     [--rotation-key-id ID] [--trusted-pubkeys-dir DIR] [--ephemeral-gpg]
@@ -72,6 +73,14 @@ while [[ $# -gt 0 ]]; do
             ;;
         --noble-deb)
             noble_debs+=("$2")
+            shift 2
+            ;;
+        --resolute-deb=*)
+            resolute_debs+=("${1#*=}")
+            shift
+            ;;
+        --resolute-deb)
+            resolute_debs+=("$2")
             shift 2
             ;;
         --bookworm-deb=*)
@@ -214,7 +223,7 @@ if [[ ${#common_debs[@]} -gt 0 && ${#noble_debs[@]} -eq 0 ]]; then
     noble_debs+=("${common_debs[@]}")
 fi
 
-if [[ ${#noble_debs[@]} -eq 0 && ${#bookworm_debs[@]} -eq 0 && ${#trixie_debs[@]} -eq 0 && ${#jammy_debs[@]} -eq 0 ]]; then
+if [[ ${#noble_debs[@]} -eq 0 && ${#resolute_debs[@]} -eq 0 && ${#bookworm_debs[@]} -eq 0 && ${#trixie_debs[@]} -eq 0 && ${#jammy_debs[@]} -eq 0 ]]; then
     printf 'Error: At least one .deb file must be supplied (e.g. --noble-deb, --bookworm-deb, or --trixie-deb)\n' >&2
     exit 1
 fi
@@ -334,6 +343,13 @@ validate_deb_for_suite() {
             "$deb_file" "$pkg_arch" "${allowed_arches[*]}" >&2
         return 1
     fi
+    # Public DEB filenames identify the ABI; never index a 26.04 build
+    # under an older suite, or a 24.04 build under resolute.
+    local public_name="${deb_file##*/}"
+    case "$public_name" in
+        *_ubuntu26.04.deb) [[ "$suite" == resolute ]] || { printf 'Error: wrong suite for %s\n' "$public_name" >&2; return 1; };;
+        *_ubuntu24.04.deb|*_debian12.deb|*_debian13.deb) [[ "$suite" != resolute ]] || { printf 'Error: wrong suite for %s\n' "$public_name" >&2; return 1; };;
+    esac
     if [[ "$suite" == "jammy" && ( "$pkg_ver" == *"ubuntu24.04"* || "$pkg_ver" == *"ubuntu2404"* || "$pkg_ver" == *"~noble"* || "$pkg_ver" == *"debian13"* || "$pkg_ver" == *"~trixie"* ) ]]; then
         printf 'Error: Suite mismatch: refusing to place newer-distro package (%s) into jammy suite\n' "$pkg_ver" >&2
         return 1
@@ -459,6 +475,9 @@ fi
 if [[ ${#noble_debs[@]} -gt 0 ]]; then
     build_suite "noble" "24.04" "ModernIME APT Repository for Ubuntu 24.04 LTS (Noble Numbat)" "${noble_debs[@]}"
 fi
+if [[ ${#resolute_debs[@]} -gt 0 ]]; then
+    build_suite "resolute" "26.04" "ModernIME APT Repository for Ubuntu 26.04 LTS (Resolute Raccoon)" "${resolute_debs[@]}"
+fi
 if [[ ${#bookworm_debs[@]} -gt 0 ]]; then
     build_suite "bookworm" "12" "ModernIME APT Repository for Debian 12 (Bookworm)" "${bookworm_debs[@]}"
 fi
@@ -481,7 +500,7 @@ if [[ -n "$gpg_key_id" ]]; then
         printf 'Keyring-SHA256: %s\n' "$(sha256sum "$output_dir/modernime-archive-keyring.gpg" | awk '{print $1}')"
     } > "$output_dir/KEY-FINGERPRINTS.txt"
 
-    for suite in jammy noble bookworm trixie; do
+    for suite in jammy noble resolute bookworm trixie; do
         if [[ -f "$output_dir/dists/$suite/Release" ]]; then
             gpgv --keyring "$output_dir/modernime-archive-keyring.gpg" \
                 "$output_dir/dists/$suite/InRelease" >/dev/null 2>&1
