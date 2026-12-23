@@ -5,6 +5,7 @@
 #include <libime/core/userlanguagemodel.h>
 #include <libime/pinyin/pinyincontext.h>
 #include <libime/pinyin/pinyindictionary.h>
+#include <libime/pinyin/pinyinencoder.h>
 #include <libime/pinyin/pinyinime.h>
 
 #include <memory>
@@ -37,6 +38,22 @@ public:
     // This is the independently audited behavior profile, not a library
     // version check or a security fingerprint. Unknown profiles keep the
     // default quality assertions instead of acquiring relaxed expectations.
+    // Ubuntu 26.04's verified official model changed these cold priors. Other
+    // models retain their existing exact expectations.
+    bool hasSystemWord(std::string_view reading, std::string_view word) const {
+        const auto encoded = libime::PinyinEncoder::encodeFullPinyin(reading);
+        std::string key(encoded.begin(), encoded.end());
+        key.push_back('!');
+        key.append(word);
+        const auto *trie = ime_->dict()->trie(libime::PinyinDictionary::SystemDict);
+        return trie && libime::DATrie<float>::isValid(trie->exactMatchSearch(key));
+    }
+
+    bool hasAuditedResoluteProfile() {
+        return candidate("sheng") == "省" && candidate("yuan") == "元" &&
+               candidate("ni", 1) == "拟" && candidate("beijinghenmei") == "背景很美";
+    }
+
     bool hasAuditedLegacyProfile() {
         return candidate("yi") == "一" && candidate("zi") == "子" &&
                candidate("ge") == "个" && candidate("jia") == "加" &&

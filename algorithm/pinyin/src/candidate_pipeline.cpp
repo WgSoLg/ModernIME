@@ -120,10 +120,20 @@ CandidatePipelineResult buildCandidatePipeline(
     };
     std::vector<NativeCandidateEntry> nativeEntries;
     nativeEntries.reserve(scoreLimit);
-    for (std::size_t index = begin; index < result.nextNativeCandidate; ++index) {
+    // The system model can decode an existing trusted abbreviation outside
+    // the scoring batch. Retrieve only its real native hypothesis; leave the
+    // 128-item ordinary scoring budget, offsets and admission rules intact.
+    auto missingTrusted = nativeOffset == 0 && shuangpin == nullptr
+        ? core::PinyinMatchPolicy::trustedShortAbbreviationPhrases(context.userInput())
+        : std::vector<std::string_view>{};
+    for (std::size_t index = begin; index < nativeCandidates.size(); ++index) {
+        const bool extra = index >= result.nextNativeCandidate;
+        if (extra && missingTrusted.empty()) break;
         NativeCandidateEntry entry;
         entry.source_index = index;
         entry.text = nativeCandidates[index].toString();
+        const auto wanted = std::find(missingTrusted.begin(), missingTrusted.end(), entry.text);
+        if (extra && wanted == missingTrusted.end()) continue;
         try {
             entry.full_pinyin = context.candidateFullPinyin(index);
         } catch (const std::exception &) {
@@ -144,6 +154,13 @@ CandidatePipelineResult buildCandidatePipeline(
             entry.match_priority = match->priority;
         } else {
             entry.match_priority = core::PinyinMatchPolicy::priority(context.userInput(), entry.full_pinyin);
+        }
+        if (wanted != missingTrusted.end() && entry.consumed == context.userInput().size() &&
+            core::PinyinMatchPolicy::trustedShortAbbreviationMatch(
+                context.userInput(), entry.full_pinyin, entry.text)) {
+            missingTrusted.erase(wanted);
+        } else if (extra) {
+            continue;
         }
         nativeEntries.push_back(std::move(entry));
     }
@@ -173,6 +190,25 @@ CandidatePipelineResult buildCandidatePipeline(
         i = j;
     }
 
+    // Fuzzy native hypotheses can move ahead of exact ones on newer data.
+    // Preserve the existing first-character anchor for a complete syllable;
+    // do not reorder ordinary fuzzy words (e.g. zongguo vs zhongguo).
+    std::size_t anchorSlot = 0;
+    const bool single = core::PinyinMatchPolicy::isStandardSyllable(context.userInput());
+    if (nativeOffset == 0 && shuangpin == nullptr && !nativeEntries.empty() &&
+        nativeEntries.front().source_index == 0 &&
+        single &&
+        !core::PinyinMatchPolicy::exactInputMatch(context.userInput(),
+                                                  nativeEntries.front().full_pinyin)) {
+        const auto exact = std::find_if(nativeEntries.begin(), nativeEntries.end(),
+            [&](const NativeCandidateEntry &entry) {
+                return entry.consumed == context.userInput().size() &&
+                       core::PinyinMatchPolicy::exactInputMatch(context.userInput(), entry.full_pinyin);
+            });
+        if (exact != nativeEntries.end()) {
+            anchorSlot = exact->source_index;
+        }
+    }
     result.scored.reserve(scoreLimit + 16);
     std::vector<std::string> preEncodedPinyins;
     preEncodedPinyins.reserve(scoreLimit + 16);
@@ -187,7 +223,7 @@ CandidatePipelineResult buildCandidatePipeline(
         candidate.full_pinyin = std::move(entry.full_pinyin);
         candidate.decoder_score = entry.decoder_score;
         candidate.language_context_bonus = entry.language_context_bonus;
-        if (entry.source_index == 0) candidate.unigram_anchor = 7.0;
+        if (entry.source_index == anchorSlot) candidate.unigram_anchor = 7.0;
         candidate.consumed_input_bytes = entry.consumed;
         if (shuangpin != nullptr) candidate.decoded_match_priority = entry.match_priority;
         seenKeys.insert(spanKey(candidate.text, candidate.full_pinyin, entry.consumed));
@@ -524,6 +560,7 @@ CandidatePipelineResult buildCandidatePipeline(
             result.scored.push_back(std::move(candidate));
         }
     }
+    std::unordered_set<std::string> matureFullRecalls;
     const auto recallInputs = shuangpin != nullptr ? shuangpin->recallInputs()
         : std::vector<std::string>{context.userInput()};
     if (nativeOffset == 0 && learning != nullptr) {
@@ -543,7 +580,13 @@ CandidatePipelineResult buildCandidatePipeline(
                 ? shuangpin->match(segmentedPinyin) : std::optional<ShuangpinInput::Match>{};
             if (shuangpin != nullptr && !decodedMatch) continue;
             const auto key = core::candidateOrderKey(item.phrase, segmentedPinyin);
-            if (!seenWords.insert(key).second) continue;
+            if (!seenWords.insert(key).second) {
+                if (shuangpin == nullptr && item.learningBoost >= 1.8 &&
+                    segmentedPinyin.find("'") != std::string::npos &&
+                    core::PinyinMatchPolicy::exactInputMatch(recallInput, segmentedPinyin))
+                    matureFullRecalls.insert(key);
+                continue;
+            }
             core::CandidateScore candidate;
             // No native position exists for a recall-only candidate. Use a
             // neutral prior, never the snapshot's shard/enumeration position.
@@ -570,6 +613,19 @@ CandidatePipelineResult buildCandidatePipeline(
         const std::string_view preEncoded =
             i < preEncodedPinyins.size() ? std::string_view(preEncodedPinyins[i]) : std::string_view{};
         populateCandidateFeatures(result.scored[i], dictionary, request, preEncoded);
+        auto &candidate = result.scored[i];
+        if (!matureFullRecalls.empty() &&
+            candidate.consumed_input_bytes == context.userInput().size() &&
+            matureFullRecalls.contains(core::candidateOrderKey(candidate.text, candidate.full_pinyin))) {
+            // Evaluate the independent personal route exactly as if no native
+            // hypothesis existed. Keep the true native slot and decoder score.
+            core::CandidateScore personal;
+            personal.text = candidate.text;
+            personal.full_pinyin = candidate.full_pinyin;
+            personal.is_lexical = MixedWordIndex::isMixedWord(personal.text);
+            populateCandidateFeatures(personal, dictionary, request);
+            candidate.personal_recall_prior = core::boundedCandidatePrior(personal.base_prior());
+        }
     }
     // Prevent an obscure 3+ syllable zero-cost SystemDict entry (e.g. "签赌案"
     // under "qian'du'an") from using the phraseLength>=3 curatedDictionaryBonus

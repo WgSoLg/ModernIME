@@ -88,6 +88,9 @@ DictBonusResult dictionaryBonus(const libime::PinyinDictionary &dictionary,
             continue;
         }
         isLexical = true;
+        // A system reading can have positive cost on recent dictionaries.
+        // Origin is the trie layer, not the sign of its weight.
+        if (singleCharacter && idx == libime::PinyinDictionary::SystemDict) continue;
         if (cost >= 0.0F) {
             if (!singleCharacter || cost > 0.0F) {
                 userBonus = std::max(userBonus,

@@ -143,10 +143,21 @@ CandidateRanker::rank(std::string_view userInput,
     // Preserve the exact native first-character prior until a competing
     // character has mature personal evidence or positive context support.
     // This limits takeover without weakening the original boost formula.
+    // An invalid spelling can already decode to its corrected syllable in
+    // newer native lattices. Apply the same one-shot protection to that
+    // confirmed native leader, without adding a scoring bonus or teaching
+    // the misspelling as a new reading.
+    const auto corrected = PinyinMatchPolicy::normalizeTypoInput(userInput);
+    const bool correctedSingle = corrected != userInput &&
+        PinyinMatchPolicy::isStandardSyllable(corrected) &&
+        !PinyinMatchPolicy::isValidPinyinSequence(userInput);
     double unconfirmedCharacterFloor = std::numeric_limits<double>::infinity();
     for (const auto &candidate : candidates) {
+        const bool correctedLeader = correctedSingle && candidate.source_index == 0 &&
+            candidate.full_pinyin == corrected &&
+            candidate.consumed_input_bytes == fullConsumedBytes;
         if (candidate.match_priority == 2 && candidate.phrase_length == 1 &&
-            candidate.unigram_anchor > 0.0 && candidate.learning_boost >= 0.0) {
+            (candidate.unigram_anchor > 0.0 || correctedLeader) && candidate.learning_boost >= 0.0) {
             unconfirmedCharacterFloor =
                 std::min(unconfirmedCharacterFloor, candidate.final_score());
         }

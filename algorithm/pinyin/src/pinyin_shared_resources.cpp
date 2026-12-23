@@ -23,6 +23,15 @@
 
 namespace {
 
+// ModernIME pages over the native list in bounded batches. Newer LibIME
+// otherwise drops word candidates before the existing ranking/learning stage.
+template <typename Ime>
+void retainNativeCandidates(Ime &ime) {
+    if constexpr (requires { ime.setWordCandidateLimit(0); }) {
+        ime.setWordCandidateLimit(0);
+    }
+}
+
 libime::PinyinFuzzyFlags fuzzyFlags(const modernime::core::FuzzyPinyinOptions &options) {
     // Keep valid internal syllable boundaries (xian -> xi'an, jie -> ji'e)
     // in the native graph. These are exact alternative readings, not fuzzy sounds.
@@ -359,6 +368,23 @@ std::string defaultLanguageModelPath() {
         return env;
     }
 
+#ifdef MODERNIME_PRIMARY_MODEL_INSTALL_BINARY
+    // Keep both explicit overrides above. User-channel installs carry the
+    // ordinary project data alongside the dictionaries; never write LibIME's
+    // own model, nor disturb it if the optional project asset is absent.
+    std::vector<std::filesystem::path> primary;
+    if (const char *xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
+        primary.emplace_back(std::filesystem::path(xdg) / "modernime/pinyin/modernime-primary.lm");
+    } else if (const char *home = std::getenv("HOME"); home && *home) {
+        primary.emplace_back(std::filesystem::path(home) / ".local/share/modernime/pinyin/modernime-primary.lm");
+    }
+    appendDataDirectoryCandidates(primary, "modernime-primary.lm");
+    primary.emplace_back(MODERNIME_PRIMARY_MODEL_INSTALL_BINARY);
+    primary.emplace_back(MODERNIME_PRIMARY_MODEL_BUILD_BINARY);
+    for (const auto &path : primary)
+        if (isRegularFile(path)) return path.string();
+#endif
+
     static const char *const kCandidates[] = {
         "/usr/lib64/libime/zh_CN.lm",
         "/usr/lib/x86_64-linux-gnu/libime/zh_CN.lm",
@@ -501,6 +527,7 @@ std::shared_ptr<PinyinSharedResources> PinyinSharedResources::create(
     resources->setFuzzyOptions(options.fuzzyPinyin);
     resources->setPinyinScheme(options.pinyinScheme);
     resources->ime->setNBest(32);
+    retainNativeCandidates(*resources->ime);
     // 在后台预热线程中一体化加载学习写入器，首键打字时直接读取内存快照，
     // 避免首键触发数十毫秒的 SQLite 磁盘打开与全表反序列化。
     if (initializeLearning) {

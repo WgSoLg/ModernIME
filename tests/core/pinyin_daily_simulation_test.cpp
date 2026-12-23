@@ -61,6 +61,7 @@ makeSimulationProvider(const std::filesystem::path &learningPath) {
 void testSinglePinyinPriorities(const std::filesystem::path &learningPath) {
     auto provider = makeSimulationProvider(learningPath);
     NativePinyinTestBaseline nativeBaseline;
+    const bool resolute = nativeBaseline.hasAuditedResoluteProfile();
 
     struct SingleTestCase {
         std::string_view pinyin;
@@ -110,14 +111,14 @@ void testSinglePinyinPriorities(const std::filesystem::path &learningPath) {
         assertTrue(!provider.page().items.empty(),
                    std::string("candidates exist for: ") + std::string(tc.pinyin));
         const auto expectedTop =
-            (tc.pinyin == "yi" || tc.pinyin == "zi" || tc.pinyin == "ge")
+            (tc.pinyin == "yi" || tc.pinyin == "zi" || tc.pinyin == "ge" || (resolute && (tc.pinyin == "sheng" || tc.pinyin == "men")))
                 ? nativeBaseline.candidate(tc.pinyin)
                 : std::string(tc.expectedTop);
         assertTrue(provider.page().items.front().text == expectedTop,
                    std::string("top candidate for ") + std::string(tc.pinyin) +
                    " should be " + expectedTop + ", but got " +
                    provider.page().items.front().text);
-        if (tc.expectedTop != tc.expectedTop3) {
+        if (expectedTop != tc.expectedTop3) {
             const auto idx = indexOf(provider.page(), tc.expectedTop3);
             assertTrue(idx < 3,
                        std::string("expected top 3 candidate ") +
@@ -398,6 +399,8 @@ void testSmartTypoCorrectionEngine(const std::filesystem::path &learningPath) {
         {"jintiantianqibucup", "今天天气不错", "jintiantianqibucup 邻键误触长句纠错为今天天气不错", 0},
     };
 
+    NativePinyinTestBaseline native;
+    const bool resolute = native.hasAuditedResoluteProfile();
     for (const auto &tc : testCases) {
         provider.reset();
         assertTrue(provider.append(tc.input),
@@ -405,6 +408,16 @@ void testSmartTypoCorrectionEngine(const std::filesystem::path &learningPath) {
         assertTrue(!provider.page().items.empty(),
                    std::string("candidates exist for: ") + std::string(tc.input));
         const auto idx = indexOf(provider.page(), tc.expected);
+        if (resolute && (tc.input == "sheeng" || tc.input == "luen")) {
+            const auto normalized = tc.input == "sheeng" ? "sheng" : "lun";
+            const auto &top = provider.page().items.front();
+            assertTrue(top.text == native.candidate(normalized) && top.fullPinyin == normalized &&
+                           top.consumedInputBytes == tc.input.size() && idx == 1 &&
+                           provider.page().items[idx].fullPinyin == normalized &&
+                           provider.select(idx) && provider.page().rawInput.empty(),
+                       "typo recovers the complete native syllable and the old choice commits");
+            continue;
+        }
         assertTrue(idx <= tc.maxRank,
                    std::string("candidate for ") + std::string(tc.input) +
                    " should be rank <= " + std::to_string(tc.maxRank) +
@@ -418,6 +431,7 @@ void testMultiPersonaWeChatParityBenchmarks(const std::filesystem::path &learnin
     auto provider = makeSimulationProvider(learningPath);
     NativePinyinTestBaseline nativeBaseline;
     const bool legacyProfile = nativeBaseline.hasAuditedLegacyProfile();
+    const bool resolute = nativeBaseline.hasAuditedResoluteProfile() && nativeBaseline.hasSystemWord("si'suo", "四所");
 
     struct PersonaBenchmark {
         std::string_view persona;
@@ -526,7 +540,10 @@ void testMultiPersonaWeChatParityBenchmarks(const std::filesystem::path &learnin
         const bool auditedLegacyTerm = legacyProfile &&
             (bm.expected == "死锁" || bm.expected == "破折号");
         const std::size_t auditedRank = bm.expected == "死锁" ? 3 : 15;
-        assertTrue(auditedLegacyTerm ? idx == auditedRank : idx <= bm.maxRank,
+        assertTrue(auditedLegacyTerm ? idx == auditedRank :
+                   (resolute && bm.expected == "死锁" ? idx == 2 &&
+                    provider.page().items.front().text == nativeBaseline.candidate("sisuo") &&
+                    provider.page().items[1].text == "四所" : idx <= bm.maxRank),
                    std::string("[") + std::string(bm.persona) + "] " + std::string(bm.input) +
                    " expected '" + std::string(bm.expected) + "' at rank <= " + std::to_string(bm.maxRank) +
                    ", but got rank " + std::to_string(idx) +
@@ -555,6 +572,7 @@ void testModelBaselinePhraseLearning() {
     };
     NativePinyinTestBaseline nativeBaseline;
     const bool legacyProfile = nativeBaseline.hasAuditedLegacyProfile();
+    const bool resolute = nativeBaseline.hasAuditedResoluteProfile() && nativeBaseline.hasSystemWord("si'suo", "四所");
     for (const auto &phrase : std::vector<Phrase>{
              {"tiaoyou", "调优", "tiao'you", 15, 0},
              {"sisuo", "死锁", "si'suo", 10, 1},
@@ -565,8 +583,9 @@ void testModelBaselinePhraseLearning() {
             auto provider = makeSimulationProvider(learningPath);
             assertTrue(provider.append(phrase.input), "baseline phrase is accepted");
             const auto initial = indexOf(provider.page(), phrase.text);
-            assertTrue(legacyProfile ? initial <= phrase.legacyRank
-                                     : initial <= phrase.defaultMaxRank,
+            assertTrue(legacyProfile ? initial <= phrase.legacyRank :
+                       (resolute && phrase.text == "死锁" ? initial == 2 &&
+                        provider.page().items[1].text == "四所" : initial <= phrase.defaultMaxRank),
                        "cold phrase matches the independently audited model baseline (got rank " +
                            std::to_string(initial) + ")");
             for (int selection = 0; selection < 10; ++selection) {

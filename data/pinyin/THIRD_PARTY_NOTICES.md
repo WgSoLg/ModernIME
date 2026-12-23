@@ -38,6 +38,10 @@ ModernIME 自身源码、插件、设置客户端与自建热词表采用 `LGPL-
 
 根据 [LibIME 上游 REUSE 声明](https://github.com/fcitx/libime/blob/master/REUSE.toml)，该模型归属为 Copyright 2022–2026 CSSlayer <wengxt@gmail.com>，许可为 `LGPL-2.1-or-later`；完整许可正文见 `licenses/LGPL-2.1.txt`。本归属仅适用于独立语言模型，不改变上文各词典来源的许可。对应源数据随 ModernIME 源码分发；发行二进制模型沿用相同许可。
 
+## Ubuntu 26.04 主语言模型
+
+仅 26.04 构建从随源码提供的 [Fcitx 原始 ARPA](https://download.fcitx-im.org/data/lm_sc.arpa-20230712.tar.xz) 编译 ModernIME 私有的 `modernime-primary.lm`。归档 SHA-256、编译参数见 `SOURCES.json`；概率未经修改。依据 [Ubuntu 源包版权清单](https://changelogs.ubuntu.com/changelogs/pool/universe/libi/libime/libime_1.1.5-1/copyright) 对 `data/lm*.xz` 的声明：Copyright 2015–2022 CSSlayer <wengxt@gmail.com>，LGPL-2.1-or-later，完整文本见 `licenses/LGPL-2.1.txt`。系统 LibIME、系统词典及本项目独立语境模型均保持不变；显式模型路径仍优先。
+
 ## 各上游项目详细归属
 
 ### 1. 万象词库 / RIME-LMDG (`wanxiang-*`)

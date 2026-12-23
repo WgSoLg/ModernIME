@@ -3,6 +3,7 @@
 #include "modernime/pinyin/pinyin_candidate_provider.h"
 
 #include <cstdlib>
+#include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -189,8 +190,12 @@ void testChineseAbbreviationProtection() {
     {
         modernime::core::LearningStore store(learningPath);
         assertTrue(store.open(), "open wsl learning store");
+        // This case describes five recent selections, not five selections from
+        // January 1970. Retain the same number of selections and rank-0 checks.
+        const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
         for (int i = 0; i < 5; ++i) {
-            assertTrue(store.recordSelection("王绍龙", "wang'shao'long", {}, {}, 1000 + i),
+            assertTrue(store.recordSelection("王绍龙", "wang'shao'long", {}, {}, now - 5 + i),
                        "record 王绍龙 selection in SQLite store");
         }
         store.close();

@@ -46,7 +46,7 @@ add_custom_target(modernime_pinyin_hotwords_dictionary
     DEPENDS "${MODERNIME_PINYIN_HOTWORDS_BINARY}"
 )
 
-# Keep the primary distro model unchanged. This independent, higher precision
+# This independent, higher precision
 # model supplies contextual evidence; its fixed source is available offline.
 find_program(LIBIME_SLM_BUILD_BINARY_EXECUTABLE
     NAMES libime_slm_build_binary
@@ -81,6 +81,40 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/licenses/LGPL-2.1.txt"
 
 install(FILES "${MODERNIME_PINYIN_HOTWORDS_BINARY}"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/modernime/pinyin")
+
+# On Resolute the distro LM changes established cold sentence choices. Build
+# the same public 24.04 probability data using the target's native LibIME.
+# All other targets retain their original system model, with no duplicate.
+set(_target_release "")
+if(CMAKE_SYSROOT)
+    set(_target_release "${CMAKE_SYSROOT}/etc/os-release")
+elseif(NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(_target_release "/etc/os-release")
+endif()
+if(EXISTS "${_target_release}")
+    file(STRINGS "${_target_release}" _os_id REGEX "^ID=")
+    file(STRINGS "${_target_release}" _os_version REGEX "^VERSION_ID=")
+    string(REPLACE "\"" "" _os_id "${_os_id}")
+    string(REPLACE "\"" "" _os_version "${_os_version}")
+endif()
+if(_os_id STREQUAL "ID=ubuntu" AND _os_version STREQUAL "VERSION_ID=26.04")
+    set(_source "${CMAKE_CURRENT_SOURCE_DIR}/lm_sc.arpa-20230712.tar.xz")
+    file(SHA256 "${_source}" _source_sha256)
+    if(NOT _source_sha256 STREQUAL "badd62c16c6373787a0fda8f09cd452d12f60d5868856f651ceecf1a07baba32")
+        message(FATAL_ERROR "ModernIME primary language model source checksum mismatch")
+    endif()
+    set(_dir "${CMAKE_CURRENT_BINARY_DIR}/primary-model")
+    file(MAKE_DIRECTORY "${_dir}")
+    set(_output "${CMAKE_CURRENT_BINARY_DIR}/modernime-primary.lm")
+    add_custom_command(OUTPUT "${_output}"
+        COMMAND "${CMAKE_COMMAND}" -E tar xf "${_source}"
+        COMMAND "${LIBIME_SLM_BUILD_BINARY_EXECUTABLE}" -s -a 22 -q 8 -S 256M trie
+                lm_sc.arpa "${_output}"
+        COMMAND "${CMAKE_COMMAND}" -E rm -f lm_sc.arpa
+        WORKING_DIRECTORY "${_dir}" DEPENDS "${_source}" VERBATIM)
+    add_custom_target(modernime_pinyin_primary_model ALL DEPENDS "${_output}")
+    install(FILES "${_output}" DESTINATION "${CMAKE_INSTALL_DATADIR}/modernime/pinyin")
+endif()
 
 set(MODERNIME_ENGLISH_DICT_SOURCE
     "${CMAKE_CURRENT_SOURCE_DIR}/modernime-english-dict.bin"

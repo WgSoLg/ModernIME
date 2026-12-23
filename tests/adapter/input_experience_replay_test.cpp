@@ -210,6 +210,19 @@ void run(const Scenario &original, const std::string &backend, const fs::path &d
         if (s.target == "死锁") s.maxRank = 3;
         if (s.target == "破折号") s.maxRank = 15;
     }
+    // Audit the system model's exact new order AND replay selection of the
+    // previous word; do not substitute the native winner for our target.
+    std::string nativeFront;
+    if (s.origin == "daily" && ((s.target == "生" && (s.input == "sheng" || s.input == "sheeng")) ||
+        (s.target == "们" && s.input == "men") || (s.target == "论" && s.input == "luen") ||
+        (s.target == "死锁" && s.input == "sisuo")) && native.hasAuditedResoluteProfile()) {
+        const bool term = s.input == "sisuo";
+        if (!term || native.hasSystemWord("si'suo", "四所")) {
+            s.maxRank = term ? 2 : 1;
+            nativeFront = native.candidate(s.input == "sheeng" ? "sheng" :
+                                          s.input == "luen" ? "lun" : s.input);
+        }
+    }
     const auto p = paths(directory, backend);
     const std::string policy = s.prelude != "none" ? "off" : ordinal % 3 == 0 ? "on" : ordinal % 3 == 1 ? "off" : "sensitive";
     pinyin::PinyinProviderOptions opts;
@@ -285,6 +298,10 @@ void run(const Scenario &original, const std::string &backend, const fs::path &d
                 candidates += std::to_string(n) + ':' + page.items[n].text + ':' + std::to_string(static_cast<int>(page.items[n].source)) + ':' + std::to_string(page.items[n].consumedInputBytes);
             }
             require(index < page.items.size(), "target missing: " + s.target + " top=" + top);
+            if (!nativeFront.empty())
+                require(top == nativeFront && index == s.maxRank &&
+                        (s.input != "sisuo" || page.items[1].text == "四所"),
+                        "audited native lead / previous precise candidate position changed");
             require(index <= s.maxRank, "rank " + std::to_string(index) + " exceeds original limit " + std::to_string(s.maxRank) + " top=" + top);
             const auto selected = page.items[index];
             source = static_cast<int>(selected.source);

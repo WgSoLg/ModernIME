@@ -1,8 +1,10 @@
+#include "native_pinyin_test_baseline.h"
 #include "modernime/core/candidate_model.h"
 #include "modernime/core/pinyin_match.h"
 #include "modernime/fcitx5/engine.h"
 #include "modernime/pinyin/pinyin_candidate_provider.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -127,11 +129,47 @@ void naturalDictionaryCases(const std::filesystem::path &directory) {
         {"ouz", "欧洲"}, {"jianp", "键盘"}, {"a'l'y", "阿里云"},
         {"e'l's", "俄罗斯"},
     };
+    NativePinyinTestBaseline native;
+    const bool resolute = native.hasAuditedResoluteProfile();
     bool digit = false;
     for (const auto &item : chineseCases) {
-        checkFirstCommit(controller, host, item.input, item.expected, true, digit);
+        if (resolute && item.input == "zdl") {
+            // This abbreviation is not on the trusted shortlist. Audit the
+            // new cold native winner AND the previous word's one-key commit.
+            checkFirstCommit(controller, host, item.input, native.candidate(item.input),
+                             true, digit);
+            controller.reset();
+            type(controller, item.input);
+            const auto page = controller.page();
+            const auto position = indexOf(page, item.expected);
+            check(position == 1, "原词战斗力须保留第二位");
+            if (position == 1) {
+                const auto id = core::candidateIdentity(page.items[position], page);
+                const auto count = host.commits.size();
+                check(id.fullPinyin == "zhan'dou'li" && id.consumedInputBytes == 3 &&
+                          controller.handle({fcitx5::KeyKind::Digit, 0, '2'}) &&
+                          host.commits.size() == count + 1 && host.commits.back() == item.expected &&
+                          controller.page().rawInput.empty(), "第二候选须以数字键完整提交");
+                ++events;
+            }
+        } else {
+            checkFirstCommit(controller, host, item.input, item.expected, true, digit);
+        }
         digit = !digit;
     }
+    // Restoring a trusted word from a later native batch must not duplicate
+    // it when that batch is reached, or move the already displayed first word.
+    provider.reset();
+    check(provider.append("nh"), "可信简拼可输入");
+    for (int i = 0; i < 2; ++i) {
+        (void)provider.loadMoreCandidates();
+        const auto &items = provider.page().items;
+        check(!items.empty() && items.front().text == "你好" &&
+                  std::count_if(items.begin(), items.end(), [](const auto &word) {
+                      return word.text == "你好" && word.fullPinyin == "ni'hao";
+                  }) == 1, "追加原生批次后可信简拼首位稳定且不重复");
+    }
+    provider.reset();
     const Case englishCases[]{
         {"app", "app"}, {"doc", "document"}, {"compu", "compute"},
         {"apple", "apple"}, {"see", "see"}, {"fee", "fee"}, {"bee", "bee"},

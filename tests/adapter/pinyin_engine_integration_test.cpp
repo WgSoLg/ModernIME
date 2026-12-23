@@ -1,4 +1,5 @@
 #include "modernime/fcitx5/engine.h"
+#include "../core/native_pinyin_test_baseline.h"
 #include "modernime/core/learning_store.h"
 #include "modernime/pinyin/pinyin_candidate_provider.h"
 
@@ -263,12 +264,28 @@ void testContextModelController(const std::filesystem::path &directory) {
     assertTrue(controller.page().items.front().text == "背景很美", "host context reaches conditional decoding");
     controller.handle({modernime::fcitx5::KeyKind::Space, 0, 0});
     assertTrue(host.commits.back() == "背景很美", "contextual sentence is committed through the controller");
+    NativePinyinTestBaseline native;
+    const bool resolute = native.hasAuditedResoluteProfile();
+    const auto coldSentence = resolute ? native.candidate("beijinghenmei") : "北京很美";
     controller.setSensitive(true);
     controller.setContext("故事的", "");
     type();
-    assertTrue(controller.page().items.front().text == "北京很美", "sensitive input does not inherit model or learned context");
+    assertTrue(controller.page().items.front().text == coldSentence, "sensitive input does not inherit model or learned context");
     controller.handle({modernime::fcitx5::KeyKind::Space, 0, 0});
-    assertTrue(host.commits.back() == "北京很美", "sensitive input keeps ordinary conversion usable");
+    assertTrue(host.commits.back() == coldSentence, "sensitive input keeps ordinary conversion usable");
+    if (resolute) {
+        // The new model can produce “背景很美” even without surrounding text.
+        // Use a separate, measured contrast to prove the privacy boundary.
+        controller.reset(); controller.setSensitive(true);
+        controller.setContext("今天天气很好我们去公", "");
+        for (char c : std::string_view("yuan"))
+            controller.handle({modernime::fcitx5::KeyKind::Character, c, 0});
+        const auto cold = native.candidate("yuan");
+        assertTrue(cold != "园" && controller.page().items.front().text == cold,
+                   "sensitive input discards a previously useful context");
+        controller.handle({modernime::fcitx5::KeyKind::Space, 0, 0});
+        assertTrue(host.commits.back() == cold, "sensitive conversion commits the non-contextual candidate");
+    }
     std::cout << "[PASS] contextual controller and sensitive boundary\n";
 }
 

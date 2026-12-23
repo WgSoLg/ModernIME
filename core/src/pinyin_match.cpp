@@ -308,17 +308,8 @@ bool PinyinMatchPolicy::exactInputMatch(std::string_view userInput,
     return canonical(fullPinyin) == canonical(userInput);
 }
 
-bool PinyinMatchPolicy::trustedShortAbbreviationMatch(
-    std::string_view userInput, std::string_view fullPinyin,
-    std::string_view text) {
-    if (!isAbbreviationInput(userInput)) {
-        return false;
-    }
-    if (abbreviationKey(fullPinyin) != userInput &&
-        !initialsMatch(userInput, fullPinyin)) {
-        return false;
-    }
-
+namespace {
+const auto &trustedShortEntries() {
     struct TrustedEntry {
         std::string_view input;
         std::string_view phrase;
@@ -414,7 +405,32 @@ bool PinyinMatchPolicy::trustedShortAbbreviationMatch(
         TrustedEntry{"tkl", "泰裤辣"},
         TrustedEntry{"sckx", "双厨狂喜"},
     };
-    for (const auto &entry : commonPhrases) {
+    return commonPhrases;
+}
+} // namespace
+
+std::vector<std::string_view> PinyinMatchPolicy::trustedShortAbbreviationPhrases(
+    std::string_view input) {
+    std::vector<std::string_view> result;
+    if (!isAbbreviationInput(input)) return result;
+    for (const auto &entry : trustedShortEntries()) {
+        if (input == entry.input) result.push_back(entry.phrase);
+    }
+    return result;
+}
+
+bool PinyinMatchPolicy::trustedShortAbbreviationMatch(
+    std::string_view userInput, std::string_view fullPinyin,
+    std::string_view text) {
+    if (!isAbbreviationInput(userInput)) {
+        return false;
+    }
+    if (abbreviationKey(fullPinyin) != userInput &&
+        !initialsMatch(userInput, fullPinyin)) {
+        return false;
+    }
+
+    for (const auto &entry : trustedShortEntries()) {
         if (userInput == entry.input && text == entry.phrase) {
             return true;
         }

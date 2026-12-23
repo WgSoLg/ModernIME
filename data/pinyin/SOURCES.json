@@ -282,5 +282,29 @@
     "output": "modernime-context.lm",
     "arpa_modified": false,
     "runtime_network": false
+  },
+  "resolute_primary_language_model": {
+    "source": "https://download.fcitx-im.org/data/lm_sc.arpa-20230712.tar.xz",
+    "source_file": "lm_sc.arpa-20230712.tar.xz",
+    "source_sha256": "badd62c16c6373787a0fda8f09cd452d12f60d5868856f651ceecf1a07baba32",
+    "copyright": "2015–2022 CSSlayer <wengxt@gmail.com>",
+    "license": "LGPL-2.1-or-later",
+    "license_file": "licenses/LGPL-2.1.txt",
+    "upstream_notice": "https://changelogs.ubuntu.com/changelogs/pool/universe/libi/libime/libime_1.1.5-1/copyright",
+    "build_tool": "libime_slm_build_binary",
+    "build_arguments": [
+      "-s",
+      "-a",
+      "22",
+      "-q",
+      "8",
+      "-S",
+      "256M",
+      "trie"
+    ],
+    "output": "modernime-primary.lm",
+    "arpa_modified": false,
+    "runtime_network": false,
+    "target": "Ubuntu 26.04"
   }
 }

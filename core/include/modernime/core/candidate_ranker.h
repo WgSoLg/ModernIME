@@ -123,8 +123,13 @@ struct CandidateScore final {
                stability_bonus + rare_penalty();
     }
 
+    // A mature, full-span personal recall can be the same word as a weak
+    // native lattice path. Keep its existing neutral prior independently.
+    std::optional<double> personal_recall_prior;
+
     double final_score() const {
-        return boundedCandidatePrior(base_prior()) -
+        const double native = boundedCandidatePrior(base_prior());
+        return std::min(native, personal_recall_prior.value_or(native)) -
                computeAdaptiveLearning(learning_boost, dormant_factor) -
                stability_bonus - recent_choice_bonus + rare_penalty();
     }

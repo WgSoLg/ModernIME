@@ -1,4 +1,6 @@
+#include "modernime/pinyin/candidate_features.h"
 #include "modernime/pinyin/pinyin_candidate_provider.h"
+#include "modernime/pinyin/pinyin_shared_resources.h"
 #include "modernime/pinyin/candidate_diagnostics.h"
 #include "modernime/pinyin/candidate_mixer.h"
 #include "modernime/pinyin/shuangpin_input.h"
@@ -16,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -126,12 +129,23 @@ void testLongInputMixesUsefulPhrasePrefixes() {
     assertTrue(indexOf(page, "你好") < std::min<std::size_t>(9, page.items.size()),
                "first page includes a useful two-syllable prefix");
     NativePinyinTestBaseline nativeBaseline;
-    const auto homophoneIndex = indexOf(page, nativeBaseline.candidate("ni", 1));
+    const bool resolute = nativeBaseline.hasSystemWord("xi'hun", "锡婚") &&
+        nativeBaseline.candidate("ni", 1) == "拟";
+    // The first alternate homophone in the visible mix can cover a complete
+    // one- or two-syllable prefix. Both must retain their own exact spans.
+    const auto reading = resolute ? "ni'hao" : "ni";
+    const auto span = resolute ? 5U : 2U;
+    const auto alternate = resolute ? std::string("拟好") : nativeBaseline.candidate("ni", 1);
+    if (resolute)
+        assertTrue(nativeBaseline.candidate("nihao", 1) == alternate ||
+                   nativeBaseline.candidate("nihao", 2) == alternate,
+                   "the visible alternate must also be a native top-three hypothesis");
+    const auto homophoneIndex = indexOf(page, alternate);
     assertTrue(homophoneIndex < std::min<std::size_t>(5, page.items.size()),
                "visible candidates include a real decoded homophone option");
-    assertTrue(page.items[homophoneIndex].fullPinyin == "ni" &&
-                   page.items[homophoneIndex].consumedInputBytes == 2,
-               "decoded homophone consumes only its own syllable");
+    assertTrue(page.items[homophoneIndex].fullPinyin == reading &&
+                   page.items[homophoneIndex].consumedInputBytes == span,
+               "decoded homophone consumes only its own syllables");
 
     std::size_t fullSentenceVariants = 0;
     const auto firstPageSize = std::min<std::size_t>(5, page.items.size());
@@ -149,6 +163,19 @@ void testLongInputMixesUsefulPhrasePrefixes() {
     assertTrue(provider.page().rawInput == "laodi" &&
                    provider.page().preedit == "lao'di",
                "partial selection preserves the unconsumed pinyin suffix");
+
+    provider.reset();
+    assertTrue(provider.append("nihaoalaodi") && provider.select(homophoneIndex) &&
+                   provider.page().rawInput == (resolute ? "alaodi" : "haoalaodi"),
+               "selecting the visible alternate preserves the exact suffix");
+    provider.reset();
+    assertTrue(provider.append("nihaoalaodi"), "repeat for single-syllable alternate");
+    const auto shortIndex = indexOf(provider.page(), nativeBaseline.candidate("ni", 1));
+    assertTrue(shortIndex < provider.page().items.size() &&
+                   provider.page().items[shortIndex].fullPinyin == "ni" &&
+                   provider.page().items[shortIndex].consumedInputBytes == 2 &&
+                   provider.select(shortIndex) && provider.page().rawInput == "haoalaodi",
+               "single-syllable alternate remains selectable with the original span");
 
     std::error_code error;
     std::filesystem::remove(learningPath, error);
@@ -614,6 +641,8 @@ void testTypoLatticeAndDynamicPreedit() {
                    "luoye valid/invalid omission & fuzzy promotes 落叶归根 to Top-1 with raw preedit");
     }
 
+    NativePinyinTestBaseline cold;
+    const bool newExactXihun = cold.hasSystemWord("xi'hun", "锡婚") && cold.candidate("xihun") == "锡婚";
     for (const auto &[input, expectedTop, expectedPreedit] :
          std::vector<std::tuple<std::string_view, std::string_view, std::string_view>>{
              {"xihun", "喜欢", "xi'hun"},
@@ -627,10 +656,23 @@ void testTypoLatticeAndDynamicPreedit() {
          }) {
         provider.reset();
         assertTrue(provider.append(input), "glide omission input accepted");
-        assertTrue(!provider.page().items.empty() &&
-                       provider.page().items.front().text == expectedTop &&
-                       provider.page().preedit == expectedPreedit,
-                   "valid-syllable glide omission recovers intended lexical phrase at Top-1");
+        if (input == "xihun" && newExactXihun) {
+            // The existing guard protects a complete native dictionary word.
+            // Noble has no such entry; its original omission test remains.
+            const auto &page = provider.page();
+            assertTrue(!page.items.empty() && page.items.front().text == "锡婚" &&
+                           page.preedit == expectedPreedit && page.items.front().fullPinyin == "xi'hun" &&
+                           page.items.front().consumedInputBytes == input.size() && provider.select(0) &&
+                           provider.page().rawInput.empty(), "a real exact word is not overwritten by correction");
+            provider.reset();
+            assertTrue(provider.append("xihuan") && provider.page().items.front().text == expectedTop,
+                       "the intended word still commits from its full reading");
+        } else {
+            assertTrue(!provider.page().items.empty() &&
+                           provider.page().items.front().text == expectedTop &&
+                           provider.page().preedit == expectedPreedit,
+                       "valid-syllable glide omission recovers intended lexical phrase at Top-1");
+        }
     }
 
     for (const auto &[input, nativeTop] :
@@ -646,9 +688,20 @@ void testTypoLatticeAndDynamicPreedit() {
          }) {
         provider.reset();
         assertTrue(provider.append(input), "lexical control input accepted");
-        assertTrue(!provider.page().items.empty() &&
-                       provider.page().items.front().text == nativeTop,
-                   "valid lexical and multi-syllable normal native Top-1 is never overridden");
+        if (input == "tadanxin" && cold.hasAuditedResoluteProfile()) {
+            const auto &page = provider.page();
+            const auto prior = indexOf(page, nativeTop);
+            assertTrue(!page.items.empty() && page.items.front().text == cold.candidate(input) &&
+                           page.items.front().fullPinyin == "ta'dan'xin" &&
+                           prior == 2 && page.items[prior].consumedInputBytes == input.size() &&
+                           page.items[prior].fullPinyin == "ta'dan'xin" && provider.select(prior) &&
+                           provider.page().rawInput.empty(),
+                       "native pronoun prior and previous third-slot choice both keep the whole phrase");
+        } else {
+            assertTrue(!provider.page().items.empty() &&
+                           provider.page().items.front().text == nativeTop,
+                       "valid lexical and multi-syllable normal native Top-1 is never overridden");
+        }
     }
 
     // Selecting a corrected candidate never pollutes clean split learning
@@ -1005,15 +1058,19 @@ void testPinyinDataPathsDetectionAndDiagnostics() {
     assertTrue(!detectedLM.empty(), "defaultLanguageModelPath must not be empty");
 
     // 2. 验证环境变量覆盖探测路径
-    ::setenv("MODERNIME_PINYIN_DICT", "/custom/test/sc.dict", 1);
-    assertTrue(modernime::pinyin::defaultDictionaryPath() == "/custom/test/sc.dict",
-               "MODERNIME_PINYIN_DICT overrides defaultDictionaryPath");
-    ::unsetenv("MODERNIME_PINYIN_DICT");
-
-    ::setenv("MODERNIME_PINYIN_LM", "/custom/test/zh_CN.lm", 1);
-    assertTrue(modernime::pinyin::defaultLanguageModelPath() == "/custom/test/zh_CN.lm",
-               "MODERNIME_PINYIN_LM overrides defaultLanguageModelPath");
-    ::unsetenv("MODERNIME_PINYIN_LM");
+    auto checkOverride = [](const char *key, const char *value, auto resolve) {
+        const char *inherited = std::getenv(key);
+        const std::optional<std::string> previous = inherited
+            ? std::optional<std::string>(inherited) : std::nullopt;
+        ::setenv(key, value, 1);
+        assertTrue(resolve() == value, std::string(key) + " overrides detection");
+        if (previous) ::setenv(key, previous->c_str(), 1);
+        else ::unsetenv(key);
+    };
+    checkOverride("MODERNIME_PINYIN_DICT", "/custom/test/sc.dict",
+                  modernime::pinyin::defaultDictionaryPath);
+    checkOverride("MODERNIME_PINYIN_LM", "/custom/test/zh_CN.lm",
+                  modernime::pinyin::defaultLanguageModelPath);
 
     // 3. 验证缺失路径下的优雅降级与构造（不应抛异常或崩溃，并输出警告）
     modernime::pinyin::PinyinDataPaths missingPaths;
@@ -1845,7 +1902,10 @@ void testContextualLanguageModel() {
                    provider.page().items.front().consumedInputBytes == 4,
                "cold context ranks the missing character of a word first");
     provider.setContextLearningEnabled(false);
-    assertTrue(provider.page().items.front().text == "原",
+    NativePinyinTestBaseline native;
+    const auto uncoupledYuan = native.hasAuditedResoluteProfile() ? native.candidate("yuan") : "原";
+    assertTrue(uncoupledYuan != "园", "context contrast is not vacuous");
+    assertTrue(provider.page().items.front().text == uncoupledYuan,
                "disabling context restores the native character anchor");
     provider.setContextLearningEnabled(true);
     // Disabling context deliberately discards the old surrounding text.
@@ -1853,7 +1913,7 @@ void testContextualLanguageModel() {
     assertTrue(provider.page().items.front().text == "园",
                "fresh authorized context updates the existing composition");
     provider.setContext("", "");
-    assertTrue(provider.page().items.front().text == "原",
+    assertTrue(provider.page().items.front().text == uncoupledYuan,
                "leaving context retains ordinary single-character order");
     provider.reset();
     provider.setContext("", "");
@@ -1891,7 +1951,38 @@ void testContextualLanguageModel() {
     std::cout << "[PASS] contextual word, sentence, partial consumption and disabled context\n";
 }
 
+void testSystemCostIsNotAUserWord() {
+    libime::PinyinDictionary dictionary;
+    dictionary.addWord(libime::PinyinDictionary::SystemDict, "tian", "钿", 0.25F);
+    modernime::core::CandidateScore candidate;
+    candidate.text = "钿";
+    candidate.full_pinyin = "tian";
+    const modernime::pinyin::CandidateFeatureContext req{"tian", nullptr, nullptr, 0, {}, {}, true};
+    modernime::pinyin::populateCandidateFeatures(candidate, dictionary, req);
+    assertTrue(candidate.dictionary_bonus == 0.0,
+               "a positive system character cost is not an explicit user word");
+    dictionary.addWord(libime::PinyinDictionary::UserDict, "tian", "钿", 0.25F);
+    modernime::pinyin::populateCandidateFeatures(candidate, dictionary, req);
+    assertTrue(candidate.dictionary_bonus > 0.0,
+               "the same character explicitly added to the user layer keeps its bonus");
+}
+
+template <typename IME>
+void checkNativeCandidateBudget(const IME &ime) {
+    if constexpr (requires { ime.wordCandidateLimit(); }) {
+        assertTrue(ime.wordCandidateLimit() == 0, "LibIME must not drop word candidates before ModernIME paginates them");
+    }
+}
+
 int main(int argc, char **argv) {
+    testSystemCostIsNotAUserWord();
+    {
+        modernime::pinyin::PinyinProviderOptions options;
+        options.learningEnabled = options.contextLearningEnabled = false;
+        const auto resources = modernime::pinyin::PinyinSharedResources::create({}, options, false);
+        checkNativeCandidateBudget(*resources->ime);
+        if (argc == 2 && std::string_view(argv[1]) == "--native-candidate-budget") return 0;
+    }
     {
         modernime::pinyin::PinyinProviderOptions options;
         options.learningEnabled = false;

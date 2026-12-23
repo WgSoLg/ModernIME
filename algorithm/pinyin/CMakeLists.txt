@@ -44,6 +44,12 @@ if(MODERNIME_HAS_PINYIN_COMMON_TYPO)
 endif()
 
 if(MODERNIME_BUILD_LIBIME_PINYIN)
+    if(TARGET modernime_pinyin_primary_model)
+        add_dependencies(modernime_pinyin modernime_pinyin_primary_model)
+        target_compile_definitions(modernime_pinyin PRIVATE
+            MODERNIME_PRIMARY_MODEL_BUILD_BINARY="${CMAKE_BINARY_DIR}/data/pinyin/modernime-primary.lm"
+            MODERNIME_PRIMARY_MODEL_INSTALL_BINARY="${CMAKE_INSTALL_FULL_DATADIR}/modernime/pinyin/modernime-primary.lm")
+    endif()
     add_dependencies(modernime_pinyin
         modernime_pinyin_knowledge_dictionary
         modernime_pinyin_hotwords_dictionary
