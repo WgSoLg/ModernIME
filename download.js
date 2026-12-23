@@ -13,15 +13,20 @@
 
 const installOptions = {
   ubuntu: {
-    heading: '通过 APT 软件源安装', support: '适用于 Ubuntu 24.04（noble）amd64 / arm64。', badge: '签名软件源',
+    heading: '通过 APT 软件源安装', support: '适用于 Ubuntu 24.04（noble）和 26.04（resolute）amd64 / arm64。', badge: '签名软件源',
     prerequisite: '首次安装需配置独立签名密钥与软件源。复制命令后，在终端执行。',
     documentation: repository + '#快速安装与发行包下载', linkLabel: '完整安装说明与密钥核验',
     command: `(
 set -eu
 . /etc/os-release
 ARCH=$(dpkg --print-architecture)
-if [ "$ID" != ubuntu ] || [ "$VERSION_ID" != 24.04 ] || { [ "$ARCH" != amd64 ] && [ "$ARCH" != arm64 ]; }; then
-  echo '此软件源仅适用于 Ubuntu 24.04 (amd64 / arm64)，请参阅源码构建说明。' >&2
+case "$ID:$VERSION_ID" in
+  ubuntu:24.04) SUITE=noble ;;
+  ubuntu:26.04) SUITE=resolute ;;
+  *) echo '请选择与当前发行版匹配的安装说明。' >&2; exit 1 ;;
+esac
+if [ "$ARCH" != amd64 ] && [ "$ARCH" != arm64 ]; then
+  echo '此软件源仅提供 amd64 / arm64 架构的包，请参阅源码构建说明。' >&2
   exit 1
 fi
 sudo install -d -m 0755 /usr/share/keyrings
@@ -29,10 +34,10 @@ key_file=$(mktemp)
 trap 'rm -f "$key_file"' EXIT
 curl -fsSL ${packageRoot}/apt/modernime-archive-keyring.gpg -o "$key_file"
 sudo install -m 0644 "$key_file" /usr/share/keyrings/modernime-archive-keyring.gpg
-sudo tee /etc/apt/sources.list.d/modernime.sources >/dev/null <<'REPO'
+sudo tee /etc/apt/sources.list.d/modernime.sources >/dev/null <<REPO
 Types: deb
 URIs: ${packageRoot}/apt
-Suites: noble
+Suites: $SUITE
 Components: main
 Architectures: amd64 arm64
 Signed-By: /usr/share/keyrings/modernime-archive-keyring.gpg

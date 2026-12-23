@@ -1,0 +1,60 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA256
+
+Architectures: amd64 arm64
+Codename: resolute
+Components: main
+Date: Wed, 23 Dec 2026 13:01:13 +0000
+Description: ModernIME APT Repository for Ubuntu 26.04 LTS (Resolute Raccoon)
+Label: ModernIME APT Repository
+Origin: ModernIME
+Suite: resolute
+Version: 26.04
+MD5Sum:
+ b71f1ef33e8b12935fd7b3f7e4988972              260 Release
+ 5ac705fd21098b4988077b006fb50770             1368 main/binary-amd64/Packages
+ a23b31e5e679403c1635593beba3a8b3              706 main/binary-amd64/Packages.gz
+ 3c4f49e9a5873ae1f337706bf60cee44              119 main/binary-amd64/Release
+ 104366e46b8162090ded492d6fa7d379             1368 main/binary-arm64/Packages
+ ffc87b5f6b1683519ab211f137f1935a              708 main/binary-arm64/Packages.gz
+ c3be2833b551cc9c67407d0bae274ff7              119 main/binary-arm64/Release
+SHA1:
+ f01234088c8912cda5b28771af818e825203da0a              260 Release
+ 5affd59ec2e15b4f905e26ab9b29244ef4969d48             1368 main/binary-amd64/Packages
+ ec9eccd92df78e2a7d79858b6ec0c5d12487b4a1              706 main/binary-amd64/Packages.gz
+ eb235d79f036b19be309efa95b2f31af6f32da46              119 main/binary-amd64/Release
+ aaafce7312c3c905fe93ac0ca031affc8ddf0c7e             1368 main/binary-arm64/Packages
+ fc5525742f3d57df3503d7cb3bcfa71157573916              708 main/binary-arm64/Packages.gz
+ 3e4540cc96ae8a41b6f55575c46005cc49e8f639              119 main/binary-arm64/Release
+SHA256:
+ d094f1ed6f07c83e852628ad93a13e5bf10b4169404ffb07b41e19ca35139f5c              260 Release
+ 10324a52a7c1c6394a83fd406c989f5e5445ebc982a3784e7072cc6ff016b608             1368 main/binary-amd64/Packages
+ 9d72d8aab24336fe48718769b291c590d259d1f0dacffe652aec23856d27008c              706 main/binary-amd64/Packages.gz
+ ab46954189921f6e7b2725d90ccad7e71bef7c9081bf17b9fa16093894524c82              119 main/binary-amd64/Release
+ b14461f688e5ebbb73339bbeb57926bff2618248bcf5c9898d0ed64c6a7ed600             1368 main/binary-arm64/Packages
+ 4a9b6144b0684281367742313495b63c6ee2ce2a221784941347520f4bd321b9              708 main/binary-arm64/Packages.gz
+ e83ae4d1403913995bc280b376d06c4a39885b69595a35677d0e3778efaa43a0              119 main/binary-arm64/Release
+SHA512:
+ 905ca8fa7c533b6b47349aa322746e9f78b06a87ff5c53202a23ae14c11ca274c030239fd2986aa3b6acfa1a389e64084cc8ef547485de0fbc7dac95da879d75              260 Release
+ 940cbb19283b5703810c87ac7834980a2e8f35eabd5726aaccf2fc760867517ae4a6a463cbc8fa9b23de5f319f1b3a2360230923aa685836dbba42bc30f132f6             1368 main/binary-amd64/Packages
+ ad9a2b05ec645b4bdddc367c217d26b84fab863a39f515c713767285e19ed371b810d3e709acdd50e3d187c63a04d75a7e6dfed61cbd56d7106716902436b96e              706 main/binary-amd64/Packages.gz
+ 91dc46fd4fe828c5ad44545737c7eedaf3595b347be607a29650f3739976a308b0a504b7b8d3d3e23451093f0034e9c319aadec4d3e958cfe415f340ee782731              119 main/binary-amd64/Release
+ 64668e805465f29a4f451d2dab6676cc40ffdb29eb582cec747f0d91fe2c9e3576e3ad184ea741ad607343de230fbeeab3a2fe582cf5ab1574e496840ce93ff5             1368 main/binary-arm64/Packages
+ 73fb11f8ceb742477c7410790db8d501ba79ff2f98f343e2ee76b307a855ed95b348ad4b284583971a6d3a13f3d4f3a9bfdfa652941b519c15c1892adcbc9e13              708 main/binary-arm64/Packages.gz
+ c60d91f4ac0d6dd34433ea72e1e1b4ff9a1f1e617384ee2b5907c356f4b6b892472ec72e3ae1ec7a325f1568b7f7a39542b755aeedb122a1af7ab9fa3cec437e              119 main/binary-arm64/Release
+-----BEGIN PGP SIGNATURE-----
+
+iQIzBAEBCAAdFiEEgJZWzC5AwMd9ggKDjolfcshgH0oFAmsrxhkACgkQjolfcshg
+H0pNkQ//ZFpHZsEsqdmBtgg6ezC7/LgaVhHnKqLdAc7dswirE3KkqK1Ip+D2IuaD
+9U9O1+HnYlhDvGbNVGGTAPiRoD6RnpAOpCYTpctxHZxmXcvRkIJKKFzf4SdwK6aV
+F1iOIXnPqH6xeDVFZmEg9Uc2FwbZ9g5HxJxb4FKRhqLeiEoCo1WXx4pNenPeFy1Z
+6S5B6pFSAS3M0iaR6r41CP9mQQBcocV6mtt6VfKVbIByKnBf/9UZVb57yxvFVHtt
+2hGKZMV334mIGm1CvVPk0jIXwqBxAblKvhM78Qmb9N546Ji+1DkQ3d7+MnBgD7h+
+vP5ifusoCXfMbUfqiiUcUWD1+GGCQ5yqXipmN9hxWApgdH2EEC8HCgu65O8KMoRt
+dYKI1rTFTfixKZO9yCrmP4vZfACrIGriXwiozata2W85FxO+3/0OrCHFYQCeihtR
+m23f1i9idSh/PzscNNdeC7cNoXFa00D8xGXxhd/dXb3G1TwnLL8h+Fb8nmEIlSro
+b4YCbxM9o5Yfcpu+VakCqizOBUV2mA5E1KsF1lnx0fxqY4y63VB19OdtYkS3TqiN
+Q6DZIFTCjWb2JIH8zwk79OpgVwc6ZZvC4IwpJSEYa4O8utbD5kVOCD8arom4YlZD
+qcvz592w7kiQ4DNqrwCJYjZJEGW/lywoXbKdGCEG0uOYSvor8qY=
+=8ip0
+-----END PGP SIGNATURE-----
