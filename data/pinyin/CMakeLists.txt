@@ -97,7 +97,12 @@ if(EXISTS "${_target_release}")
     string(REPLACE "\"" "" _os_id "${_os_id}")
     string(REPLACE "\"" "" _os_version "${_os_version}")
 endif()
-if(_os_id STREQUAL "ID=ubuntu" AND _os_version STREQUAL "VERSION_ID=26.04")
+# A cross-distro RPM or portable tarball can be *built* on Ubuntu without
+# targeting Ubuntu. Never include platform-specific data in those packages.
+option(MODERNIME_PORTABLE_BUILD "Build a distribution-neutral binary tarball" OFF)
+if(_os_id STREQUAL "ID=ubuntu" AND _os_version STREQUAL "VERSION_ID=26.04"
+   AND NOT MODERNIME_PORTABLE_BUILD
+   AND (NOT MODERNIME_PACKAGE_CHANNEL OR MODERNIME_PACKAGE_CHANNEL STREQUAL "deb"))
     set(_source "${CMAKE_CURRENT_SOURCE_DIR}/lm_sc.arpa-20230712.tar.xz")
     file(SHA256 "${_source}" _source_sha256)
     if(NOT _source_sha256 STREQUAL "badd62c16c6373787a0fda8f09cd452d12f60d5868856f651ceecf1a07baba32")

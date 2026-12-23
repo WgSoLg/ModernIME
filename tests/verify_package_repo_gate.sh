@@ -56,6 +56,12 @@ assert_normal_nonzero_failure \
 printf '=== [2/7] Verifying DEB & RPM file boundaries, dependencies, licenses, and zero user data ===\n'
 deb_info=$(dpkg-deb -I "${deb_file}")
 deb_contents=$(dpkg-deb -c "${deb_file}")
+primary_model='./usr/share/modernime/pinyin/modernime-primary.lm'
+if [ -r /etc/os-release ] && ( . /etc/os-release; [ "$ID:$VERSION_ID" = ubuntu:26.04 ] ); then
+    grep -Fq "$primary_model" <<< "$deb_contents" || fail "Ubuntu 26.04 DEB lacks its private primary LM"
+else
+    if grep -Fq "$primary_model" <<< "$deb_contents"; then fail "Unexpected Ubuntu 26.04-only model in the DEB"; fi
+fi
 
 for required_path in \
     "modernime_fcitx5.so" \
@@ -320,6 +326,7 @@ for name in ("stroke_lookup.txt", "upstream/stroke.LICENSE"):
     assert (rootfs / "usr/share/modernime/components" / name).read_bytes() == (source_root / "data/components" / name).read_bytes(), f"RPM stroke asset differs from source: {name}"
 # 原有文件边界不变，精确计入新增笔画数据/许可与四套离线词库。
 expected_regular_files = 23 + len(context_assets) + len(icon_paths) + len(ext_paths) + len(component_assets) + len(pack_names)
+assert not (rootfs / "usr/share/modernime/pinyin/modernime-primary.lm").exists(), "RPM must not contain the Ubuntu 26.04-only model"
 assert len(payload_reg_files) == expected_regular_files, (
     f"Expected {expected_regular_files} regular files in RPM payload, got {len(payload_reg_files)}"
 )

@@ -31,6 +31,7 @@ mkdir -p "${stage_dir}/${tar_name}" "${dist_dir}"
 printf '==> Building ModernIME for standalone tarball...\n'
 cmake -S "${project_root}" -B "${build_dir}" \
     -DCMAKE_BUILD_TYPE=Release \
+    -DMODERNIME_PORTABLE_BUILD=ON \
     -DCMAKE_INSTALL_PREFIX="/usr" \
     -DMODERNIME_BUILD_FCITX5=ON \
     -DMODERNIME_BUILD_LIBIME_PINYIN=ON \
