@@ -11,6 +11,22 @@ namespace {
 constexpr double pi = 3.141592653589793;
 struct Rect { double x = 0, y = 0, width = 0, height = 0; };
 double ease(double value) { return 1 - std::pow(1 - std::clamp(value, 0.0, 1.0), 3); }
+// Navigation follows the design's CSS cubic-bezier(0.2, 0, 0, 1).
+// Time is the curve's x coordinate, so invert x(t) before evaluating y(t).
+double navigationEase(double time) {
+    if (time <= 0.0) return 0.0;
+    if (time >= 1.0) return 1.0;
+    double low = 0.0, high = 1.0;
+    for (int i = 0; i < 20; ++i) {
+        const double t = (low + high) * 0.5;
+        const double u = 1.0 - t;
+        const double x = 0.6 * u * u * t + t * t * t;
+        if (x < time) low = t;
+        else high = t;
+    }
+    const double t = (low + high) * 0.5;
+    return t * t * (3.0 - 2.0 * t);
+}
 void rounded(cairo_t *cr, const Rect &r, double radius) {
     radius = std::min({radius, r.width / 2, r.height / 2});
     cairo_new_sub_path(cr);
@@ -168,11 +184,6 @@ public:
         }
         oldTheme = std::move(visible);
         if (!oldTheme) { finishTheme(); applySettingsTheme(next); return; }
-        Rect anchor;
-        if (!bounds(origin, content, anchor)) anchor = {width / 2.0, height / 2.0, 0, 0};
-        originX = anchor.x + anchor.width / 2;
-        originY = anchor.y + anchor.height / 2;
-        radius = std::hypot(std::max(originX, width - originX), std::max(originY, height - originY));
         themeDuration = duration; themeStart = now(); themeProgress = 0;
         // During the reveal every live widget must already use the final palette.
         gtk_style_context_add_class(gtk_widget_get_style_context(window), "modernime-theme-reveal");
@@ -196,10 +207,6 @@ public:
         if (!enabled() || !allocated || plate.height == 0) {
             plate = target; moving = false;
         } else {
-            // Distant modules fade into their own row instead of sweeping a
-            // selection plate across unrelated navigation items.
-            navFading = std::abs(target.y - from.y) > target.height * 1.5;
-            if (navFading) { plate = target; from = target; navOpacity = 0.45; }
             navStart = now(); moving = true;
         }
         ensureTick(); gtk_widget_queue_draw(navigation);
@@ -210,7 +217,7 @@ public:
         if (plate.width <= 1 || plate.height <= 1) return;
         Rect r{plate.x + .5, plate.y + .5, plate.width - 1, plate.height - 1};
         cairo_save(cr);
-        rounded(cr, r, 9);
+        rounded(cr, r, 8);
         color(cr, navigation, "modernime_sidebar_selected_bg", navOpacity); cairo_fill_preserve(cr);
         color(cr, navigation, "modernime_sidebar_selected_border", navOpacity);
         cairo_set_line_width(cr, 1); cairo_stroke(cr);
@@ -300,11 +307,11 @@ public:
         if (moving) {
             Rect target;
             if (bounds(selected, navigation, target)) {
-                const double t = elapsed(time, navStart, 160), p = ease(t);
+                const double t = elapsed(time, navStart, 160), p = navigationEase(t);
                 plate = {from.x + (target.x - from.x) * p, from.y + (target.y - from.y) * p,
                          from.width + (target.width - from.width) * p,
                          from.height + (target.height - from.height) * p};
-                navOpacity = navFading ? 0.45 + 0.55 * p : 1;
+                navOpacity = 1;
                 if (t >= 1) { moving = false; navOpacity = 1; }
             } else moving = false;
             gtk_widget_queue_draw(navigation);
@@ -347,11 +354,8 @@ public:
     void drawTheme(cairo_t *cr) {
         if (!oldTheme) return;
         cairo_save(cr);
-        cairo_rectangle(cr, 0, 0, width, height);
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, originX, originY, radius * themeProgress, 0, 2 * pi);
-        cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD); cairo_clip(cr);
-        cairo_set_source_surface(cr, oldTheme.get(), 0, 0); cairo_paint(cr);
+        cairo_set_source_surface(cr, oldTheme.get(), 0, 0);
+        cairo_paint_with_alpha(cr, 1 - themeProgress);
         cairo_restore(cr);
     }
     void draw(cairo_t *cr) {
@@ -377,12 +381,12 @@ public:
     guint tick = 0;
     int width = 0, height = 0;
     Surface oldTheme{nullptr, cairo_surface_destroy}, oldStatus{nullptr, cairo_surface_destroy};
-    double originX = 0, originY = 0, radius = 0, themeProgress = 0;
+    double themeProgress = 0;
     gint64 themeStart = 0, navStart = 0, hintStart = 0, hintRequested = 0, statusStart = 0, messageStart = 0;
     unsigned themeDuration = 360, statusDuration = 150;
     GtkWidget *selected = nullptr;
     Rect plate, from, statusRect;
-    bool moving = false, navFading = false, hintPending = false, messageMoving = false, directThemeFrame = false;
+    bool moving = false, hintPending = false, messageMoving = false, directThemeFrame = false;
     double navOpacity = 1, hintAlpha = 0, messageFrom = 0, messageTo = 1;
     GWeakRef hintTarget;
 };

@@ -16,37 +16,23 @@ namespace modernime::core {
 enum class InputMode { Chinese, English };
 enum class UnderscoreStyle { Smart, Ascii, Chinese };
 
-enum class CandidateTheme {
-    ClassicBlue,
-    Light,
-    Jade,
-    Paper,
-    Dark,
-    Midnight,
-    Dusk,
-    HighContrast
-};
+enum class CandidateTheme { Light, Paper, Jade, Dark };
 enum class CandidateShape { Rounded, Square, Capsule };
 enum class CandidateStyle { Minimal, Standard, Textured };
 enum class CandidateSpacing { Compact, Standard, Spacious };
 struct ClientThemeOption { std::string_view key; std::string_view label; };
-inline constexpr std::array<ClientThemeOption, 7> kClientThemes{{
-    ClientThemeOption{"pure", "极简白"}, {"jade", "墨玉"}, {"paper", "宣纸"},
-    {"obsidian", "曜石"}, {"dusk", "暮紫"}, {"contrast", "高对比"},
-    {"system", "跟随系统"}}};
+inline constexpr std::array<ClientThemeOption, 5> kClientThemes{{
+    ClientThemeOption{"system", "跟随系统"}, {"pure", "素笺"}, {"paper", "宣纸"},
+    {"jade", "青瓷"}, {"obsidian", "松烟"}}};
 struct CandidateThemeOption { CandidateTheme value; std::string_view key; std::string_view label; };
 struct CandidateShapeOption { CandidateShape value; std::string_view key; std::string_view label; };
 struct CandidateStyleOption { CandidateStyle value; std::string_view key; std::string_view label; };
 struct CandidateSpacingOption { CandidateSpacing value; std::string_view key; std::string_view label; };
 inline constexpr std::array kCandidateThemes{
-    CandidateThemeOption{CandidateTheme::ClassicBlue, "classic-blue", "经典蓝白"},
-    CandidateThemeOption{CandidateTheme::Light, "light", "极简黑白"},
-    CandidateThemeOption{CandidateTheme::Jade, "jade", "清润墨玉"},
-    CandidateThemeOption{CandidateTheme::Paper, "paper", "温润宣纸"},
-    CandidateThemeOption{CandidateTheme::Dark, "dark", "深邃黑白"},
-    CandidateThemeOption{CandidateTheme::Midnight, "midnight", "夜幕蓝"},
-    CandidateThemeOption{CandidateTheme::Dusk, "dusk", "丝绒暮紫"},
-    CandidateThemeOption{CandidateTheme::HighContrast, "high-contrast", "高对比"}};
+    CandidateThemeOption{CandidateTheme::Light, "light", "素笺"},
+    CandidateThemeOption{CandidateTheme::Paper, "paper", "宣纸"},
+    CandidateThemeOption{CandidateTheme::Jade, "jade", "青瓷"},
+    CandidateThemeOption{CandidateTheme::Dark, "dark", "松烟"}};
 inline constexpr std::array kCandidateShapes{
     CandidateShapeOption{CandidateShape::Rounded, "rounded", "圆润"},
     CandidateShapeOption{CandidateShape::Square, "square", "方正"},
@@ -69,7 +55,7 @@ struct ModernIMESettings final {
     std::string candidateFontFamily = "Noto Sans CJK SC";
     CandidateTheme candidateTheme = CandidateTheme::Light;
     CandidateShape candidateShape = CandidateShape::Rounded;
-    CandidateStyle candidateStyle = CandidateStyle::Standard;
+    CandidateStyle candidateStyle = CandidateStyle::Minimal;
     CandidateSpacing candidateSpacing = CandidateSpacing::Standard;
     bool numberSelection = true;
     bool arrowNavigation = true;
@@ -82,7 +68,7 @@ struct ModernIMESettings final {
     bool englishDefinitionEnabled = false;
     bool characterExtractionEnabled = true;
     std::string clientTheme = "pure";
-    bool syncCandidateTheme = false;
+    bool syncCandidateTheme = true;
     bool onboardingCompleted = false;
     FuzzyPinyinOptions fuzzyPinyin;
     PinyinScheme pinyinScheme = PinyinScheme::Full;

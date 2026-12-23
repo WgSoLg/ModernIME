@@ -255,6 +255,57 @@ public:
     bool visibleView(const char *name) const {
         return g_strcmp0(gtk_stack_get_visible_child_name(GTK_STACK(views)), name) == 0;
     }
+    void syncViewTabs() {
+        if (!viewTabs[0]) return;
+        updatingViewTabs = true;
+        for (auto *tab : viewTabs) {
+            const auto *key = static_cast<const char *>(g_object_get_data(G_OBJECT(tab), "modernime-dictionary-view-key"));
+            if (visibleView(key)) {
+                gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tab), TRUE);
+                break;
+            }
+        }
+        updatingViewTabs = false;
+    }
+    void buildViewTabs(GtkWidget *parent) {
+        auto *tabs = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+        addStyleClass(tabs, "modernime-dictionary-switcher");
+        gtk_widget_set_halign(tabs, GTK_ALIGN_START);
+        const std::array entries{
+            std::pair{"dictionary", "个人词条"},
+            std::pair{"quick-phrases", "快捷短语"},
+            std::pair{"learning", "学习记录"},
+            std::pair{"dictionary-packs", "词库包"},
+        };
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            const auto &[key, name] = entries[i];
+            auto *button = gtk_radio_button_new_with_label_from_widget(
+                i == 0 ? nullptr : GTK_RADIO_BUTTON(viewTabs[0]), name);
+            viewTabs[i] = button;
+            gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(button), FALSE);
+            gtk_widget_set_focus_on_click(button, FALSE);
+            g_object_set_data_full(G_OBJECT(button), "modernime-dictionary-view-key", g_strdup(key), g_free);
+            setTarget(button, std::string("dictionary-view-") + key);
+            setAccessibleWidgetText(button, name, "切换到本页");
+            gtk_widget_set_sensitive(button, std::string_view(key) != "learning" || learningPage);
+            gtk_box_pack_start(GTK_BOX(tabs), button, FALSE, FALSE, 0);
+            g_signal_connect(button, "toggled", G_CALLBACK(+[](GtkToggleButton *toggle, gpointer data) {
+                auto &owner = *static_cast<Impl *>(data);
+                if (owner.updatingViewTabs || !gtk_toggle_button_get_active(toggle)) return;
+                const auto *key = static_cast<const char *>(g_object_get_data(G_OBJECT(toggle), "modernime-dictionary-view-key"));
+                if (!key || owner.visibleView(key)) return;
+                // Match the existing Back button: quick-phrase drafts and
+                // in-flight operations keep their original confirmation guard.
+                if (owner.visibleView("quick-phrases") && !owner.quickPhrases->confirmLeave()) {
+                    owner.syncViewTabs();
+                    return;
+                }
+                gtk_stack_set_visible_child_name(GTK_STACK(owner.views), key);
+            }), this);
+        }
+        gtk_box_pack_start(GTK_BOX(parent), tabs, FALSE, FALSE, 0);
+        configureSettingsTabSwitcher(tabs, GTK_STACK(views));
+    }
     void buildPage() {
         g_object_set_data(G_OBJECT(page), "modernime-page-self-scrolling", GINT_TO_POINTER(1));
         views = gtk_stack_new();
@@ -280,6 +331,7 @@ public:
         }), this);
 
         auto *fixedTools = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+        buildViewTabs(fixedTools);
         gtk_box_pack_start(GTK_BOX(fixedTools), backBar, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(page), fixedTools, FALSE, FALSE, 0);
         g_object_set_data(G_OBJECT(page), "modernime-page-fixed-content", fixedTools);
@@ -298,6 +350,7 @@ public:
             G_CALLBACK(+[](GObject *, GParamSpec *, gpointer p) {
                 (*static_cast<SharedLifetime *>(p))->withOwner([](Impl &owner) {
                     const bool onMain = owner.visibleView("dictionary");
+                    owner.syncViewTabs();
                     if (owner.backBar) gtk_widget_set_visible(owner.backBar, !onMain);
                     if (owner.visibleView("quick-phrases")) owner.quickPhrases->refresh();
                     if (owner.visibleView("dictionary-packs")) owner.dictionaryPacks->refresh();
@@ -311,8 +364,6 @@ public:
             static_cast<GConnectFlags>(0));
         auto *section = createSectionCard("", "");
         addStyleClass(section, "modernime-content-card");
-        gtk_box_pack_start(GTK_BOX(dictionaryContent), section, TRUE, TRUE, 0);
-
         auto *searchRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         dictionarySearch = gtk_search_entry_new();
         addStyleClass(dictionarySearch, "modernime-card-search");
@@ -327,7 +378,8 @@ public:
         gtk_box_pack_start(GTK_BOX(searchRow), dictionarySearch, TRUE, TRUE, 0);
         dictionaryToolbar = searchRow;
         addStyleClass(searchRow, "modernime-content-toolbar");
-        gtk_box_pack_start(GTK_BOX(section), searchRow, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(dictionaryContent), searchRow, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(dictionaryContent), section, TRUE, TRUE, 0);
 
         dictionaryCount = gtk_label_new("正在读取用户词典…");
         addStyleClass(dictionaryCount, "modernime-description");
@@ -494,7 +546,7 @@ public:
             gtk_stack_set_visible_child_name(GTK_STACK(static_cast<Impl *>(p)->views), "dictionary-packs");
         }), this);
 
-        setSettingsFocusChain(page, {backButton, views});
+        setSettingsFocusChain(page, {viewTabs[0], viewTabs[1], viewTabs[2], viewTabs[3], backButton, views});
         setSettingsFocusChain(
             dictionaryContent, {dictionarySearch, addButton, importButton, exportButton,
                                 dictionaryView, editButton, deleteButton, learningLink,
@@ -747,6 +799,8 @@ public:
             gtk_stack_set_visible_child(GTK_STACK(views), resume);
         }
         gtk_widget_show(learningLink);
+        gtk_widget_set_sensitive(viewTabs[2], TRUE);
+        syncViewTabs();
         updateActionState();
     }
     void showEntries() {
@@ -1596,6 +1650,8 @@ private:
     std::function<void(std::string)> notify;
     GtkWidget *page = nullptr;
     GtkWidget *views = nullptr;
+    std::array<GtkWidget *, 4> viewTabs{};
+    bool updatingViewTabs = false;
     GtkWidget *backBar = nullptr;
     GtkWidget *backButton = nullptr;
     GtkWidget *learningPage = nullptr;

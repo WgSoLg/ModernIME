@@ -919,12 +919,10 @@ if(MODERNIME_BUILD_UI_LAYOUT_TESTS)
     target_include_directories(modernime_candidate_bar_renderer_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../ui/fcitx5/include
     )
-    target_sources(modernime_candidate_bar_renderer_tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/../ui/fcitx5/src/candidate_bar_renderer.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/../ui/fcitx5/src/candidate_bar_layout.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/../ui/fcitx5/src/candidate_pagination.cpp
-    )
-    target_link_libraries(modernime_candidate_bar_renderer_tests PRIVATE modernime_core)
+    target_link_libraries(modernime_candidate_bar_renderer_tests PRIVATE modernime_ui_layout)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(GIO_TEST REQUIRED IMPORTED_TARGET gio-2.0)
+    target_link_libraries(modernime_candidate_bar_renderer_tests PRIVATE PkgConfig::GIO_TEST)
     add_test(NAME modernime_candidate_bar_renderer COMMAND modernime_candidate_bar_renderer_tests)
 
     add_executable(modernime_candidate_reading_hint_tests ui/candidate_reading_hint_test.cpp)

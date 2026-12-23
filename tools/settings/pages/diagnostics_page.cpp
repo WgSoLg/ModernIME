@@ -237,6 +237,12 @@ private:
         statusBanner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
         addStyleClass(statusBanner, "modernime-runtime-summary");
         gtk_widget_set_margin_bottom(statusBanner, 6);
+        auto *dot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_set_size_request(dot, 9, 9);
+        gtk_widget_set_valign(dot, GTK_ALIGN_START);
+        gtk_widget_set_margin_top(dot, 6);
+        addStyleClass(dot, "modernime-status-dot");
+        gtk_box_pack_start(GTK_BOX(statusBanner), dot, FALSE, FALSE, 0);
 
         auto *summary = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
         statusMessage = wrappedLabel("正在检查运行状态…");

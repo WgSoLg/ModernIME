@@ -186,7 +186,6 @@ public:
 
         auto *historySection = createSectionCard("", "");
         addStyleClass(historySection, "modernime-content-card");
-        gtk_box_pack_start(GTK_BOX(page), historySection, TRUE, TRUE, 0);
         historyCount = gtk_label_new("正在读取…");
         addStyleClass(historyCount, "modernime-description");
         gtk_widget_set_halign(historyCount, GTK_ALIGN_START);
@@ -211,7 +210,8 @@ public:
         gtk_box_pack_start(GTK_BOX(searchBar), searchEntry, TRUE, TRUE, 0);
         gtk_box_pack_start(GTK_BOX(searchBar), favoritesToggle, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(searchBar), refreshButton, FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(historySection), searchBar, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(page), searchBar, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(page), historySection, TRUE, TRUE, 0);
         g_signal_connect(searchEntry, "search-changed", G_CALLBACK(onSearchChanged), this);
         g_signal_connect(favoritesToggle, "toggled", G_CALLBACK(onFavoritesToggled), this);
 
@@ -318,7 +318,7 @@ public:
         gtk_widget_show_all(menuItems);
         gtk_box_pack_start(GTK_BOX(historyActions), moreButton, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(historySection), historyActions, FALSE, FALSE, 0);
-        gtk_box_reorder_child(GTK_BOX(historySection), historyActions, 1);
+        gtk_box_reorder_child(GTK_BOX(historySection), historyActions, 0);
         g_signal_connect(refreshButton, "clicked", G_CALLBACK(onRefresh), this);
         g_signal_connect(copyButton, "clicked", G_CALLBACK(onCopy), this);
         g_signal_connect(deleteButton, "clicked", G_CALLBACK(onDelete), this);
@@ -889,6 +889,7 @@ private:
         if (item.favorite) {
             auto *favoriteMark = gtk_label_new("已收藏");
             addStyleClass(favoriteMark, "modernime-card-meta");
+            addStyleClass(favoriteMark, "modernime-card-favorite");
             gtk_box_pack_start(GTK_BOX(header), favoriteMark, FALSE, FALSE, 0);
         }
         auto *spacer = gtk_label_new("");

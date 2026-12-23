@@ -55,6 +55,10 @@ void testDefaultsAndRoundTrip() {
                "missing file uses candidate page size default");
     assertTrue(missing.settings.candidateFontSize == defaults.candidateFontSize,
                "missing file uses candidate font size default");
+    assertTrue(missing.settings.candidateTheme == modernime::core::CandidateTheme::Light &&
+                   missing.settings.candidateStyle == modernime::core::CandidateStyle::Minimal &&
+                   missing.settings.syncCandidateTheme,
+               "a missing configuration defaults to light, minimal and synchronized");
     assertTrue(missing.settings.clipboardEnabled == defaults.clipboardEnabled,
                "missing file uses clipboard enabled default");
     assertTrue(missing.settings.clipboardTrigger == defaults.clipboardTrigger,
@@ -137,8 +141,9 @@ void testClientThemeRoundTrip() {
     const auto loaded = modernime::core::SettingsStore::load(path);
     assertTrue(loaded.diagnostics.empty(), "client theme is a supported setting");
     assertTrue(loaded.settings.clientTheme == "jade", "client theme loads the selected palette");
-    assertTrue(loaded.settings.candidateStyle == modernime::core::CandidateStyle::Standard,
-               "old configuration retains the standard candidate style");
+    assertTrue(loaded.settings.candidateStyle == modernime::core::CandidateStyle::Standard &&
+                   !loaded.settings.syncCandidateTheme,
+               "old configuration retains standard and independent candidate defaults");
     std::string error;
     assertTrue(modernime::core::SettingsStore::save(path, loaded.settings, &error),
                "client theme saves through the settings store");
@@ -146,6 +151,19 @@ void testClientThemeRoundTrip() {
     const std::string saved((std::istreambuf_iterator<char>(output)), {});
     assertTrue(saved.find("appearance.client_theme=jade") != std::string::npos,
                "client theme survives save and reload");
+    static_assert(modernime::core::kCandidateThemes.size() == 4);
+    static_assert(modernime::core::kClientThemes.size() == 5);
+    assertTrue(modernime::core::kCandidateThemes[0].key == "light" &&
+                   modernime::core::kCandidateThemes[1].key == "paper" &&
+                   modernime::core::kCandidateThemes[2].key == "jade" &&
+                   modernime::core::kCandidateThemes[3].key == "dark",
+               "candidate options are only the four supported skin keys");
+    assertTrue(modernime::core::kClientThemes[0].key == "system" &&
+                   modernime::core::kClientThemes[1].key == "pure" &&
+                   modernime::core::kClientThemes[2].key == "paper" &&
+                   modernime::core::kClientThemes[3].key == "jade" &&
+                   modernime::core::kClientThemes[4].key == "obsidian",
+               "window options are only system and four supported skin keys");
     for (std::size_t i = 0; i < modernime::core::kCandidateThemes.size(); ++i) {
         auto settings = modernime::core::defaultSettings();
         settings.clientTheme = modernime::core::kClientThemes[i % modernime::core::kClientThemes.size()].key;
@@ -174,27 +192,49 @@ void testClientThemeRoundTrip() {
     }
     const auto migrated = modernime::core::SettingsStore::load(path);
     assertTrue(migrated.diagnostics.empty(), "legacy theme keys migrate silently");
-    assertTrue(migrated.settings.clientTheme == "dusk" &&
+    assertTrue(migrated.settings.clientTheme == "obsidian" &&
                    migrated.settings.candidateTheme == modernime::core::CandidateTheme::Paper,
-               "legacy lavender/amber map cleanly onto dusk/paper");
-    {
-        std::ofstream classicTheme(path);
-        classicTheme << "candidate.theme=classic-blue\n";
+               "legacy lavender/amber map cleanly onto obsidian/paper");
+    struct LegacySkin {
+        const char *candidateKey;
+        const char *clientKey;
+        modernime::core::CandidateTheme candidate;
+        const char *newCandidateKey;
+        const char *newClientKey;
+    };
+    using modernime::core::CandidateTheme;
+    for (const auto &legacy : {
+            LegacySkin{"classic-blue", "dusk", CandidateTheme::Light, "light", "obsidian"},
+            LegacySkin{"midnight", "lavender", CandidateTheme::Dark, "dark", "obsidian"},
+            LegacySkin{"dusk", "night", CandidateTheme::Dark, "dark", "obsidian"},
+            LegacySkin{"blue", "blue", CandidateTheme::Light, "light", "pure"},
+            LegacySkin{"amber", "amber", CandidateTheme::Paper, "paper", "paper"},
+            LegacySkin{"rose", "rose", CandidateTheme::Paper, "paper", "paper"},
+            LegacySkin{"night", "night", CandidateTheme::Dark, "dark", "obsidian"},
+            LegacySkin{"high-contrast", "contrast", CandidateTheme::Dark, "dark", "obsidian"}}) {
+        {
+            std::ofstream old(path);
+            old << "# preserve\n" << "candidate.theme=" << legacy.candidateKey
+                << '\n' << "appearance.client_theme=" << legacy.clientKey
+                << "\ncandidate.style=textured\nappearance.sync_candidate_theme=true\n";
+        }
+        const auto old = modernime::core::SettingsStore::load(path);
+        assertTrue(old.isSuccess() && old.diagnostics.empty() &&
+                       old.settings.candidateTheme == legacy.candidate &&
+                       old.settings.clientTheme == legacy.newClientKey &&
+                       old.settings.candidateStyle == modernime::core::CandidateStyle::Textured &&
+                       old.settings.syncCandidateTheme,
+                   "legacy theme key migration keeps explicitly saved material and synchronization");
+        assertTrue(modernime::core::SettingsStore::save(path, old.settings, &error,
+                       modernime::core::SettingsExpectedBaseline::fromLoadResult(old), &old.rawLines),
+                   "legacy settings save using the actual preserving path");
+        std::ifstream input(path);
+        const std::string contents((std::istreambuf_iterator<char>(input)), {});
+        assertTrue(contents.find(std::string("candidate.theme=") + legacy.newCandidateKey + "\n") != std::string::npos &&
+                       contents.find(std::string("appearance.client_theme=") + legacy.newClientKey + "\n") != std::string::npos &&
+                       contents.find("# preserve") != std::string::npos,
+                   "legacy values serialize as canonical keys and retain existing comments");
     }
-    const auto classicLoaded = modernime::core::SettingsStore::load(path);
-    assertTrue(classicLoaded.diagnostics.empty() &&
-                   classicLoaded.settings.candidateTheme ==
-                       modernime::core::CandidateTheme::ClassicBlue,
-               "classic-blue candidate theme loads directly");
-    {
-        std::ofstream midnightTheme(path);
-        midnightTheme << "candidate.theme=midnight\n";
-    }
-    const auto midnightLoaded = modernime::core::SettingsStore::load(path);
-    assertTrue(midnightLoaded.diagnostics.empty() &&
-                   midnightLoaded.settings.candidateTheme ==
-                       modernime::core::CandidateTheme::Midnight,
-               "midnight candidate theme loads directly");
 
     auto systemTheme = modernime::core::defaultSettings();
     systemTheme.clientTheme = "system";

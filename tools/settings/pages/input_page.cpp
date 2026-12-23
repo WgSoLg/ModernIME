@@ -49,17 +49,7 @@ constexpr std::array<std::string_view, 4> kOnboardingToggleKeys{
 constexpr std::array<std::string_view, 4> kOnboardingToggleLabels{
     "Ctrl + Shift + Space", "Ctrl + Space", "左 Shift 单键", "Alt + Space"};
 
-struct OnboardingThemeChoice final {
-    core::CandidateTheme theme;
-    std::string_view label;
-};
-
-constexpr std::array<OnboardingThemeChoice, 4> kOnboardingThemes{{
-    {core::CandidateTheme::ClassicBlue, "经典蓝白"},
-    {core::CandidateTheme::Light, "极简黑白"},
-    {core::CandidateTheme::Jade, "清润墨玉"},
-    {core::CandidateTheme::Paper, "温润宣纸"},
-}};
+constexpr auto kOnboardingThemes = core::kCandidateThemes;
 
 } // namespace
 
@@ -192,6 +182,7 @@ public:
         buildOnboardingCard();
         buildAlertBar();
         buildPinyinCard();
+        gtk_box_pack_start(GTK_BOX(page), wrappedLabel("智能拼写", "modernime-group-label"), FALSE, FALSE, 0);
         buildSpellingCard();
 
         learningSlot = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -199,7 +190,9 @@ public:
         gtk_widget_hide(learningSlot);
         gtk_box_pack_start(GTK_BOX(page), learningSlot, FALSE, FALSE, 0);
 
+        gtk_box_pack_start(GTK_BOX(page), wrappedLabel("标点", "modernime-group-label"), FALSE, FALSE, 0);
         buildPunctuationCard();
+        gtk_box_pack_start(GTK_BOX(page), wrappedLabel("输入辅助", "modernime-group-label"), FALSE, FALSE, 0);
         buildLanguageCard();
 
         assist = std::make_unique<InputAssist>(model, changed);
@@ -347,19 +340,26 @@ public:
                 i ? GTK_RADIO_BUTTON(onboardingThemeButtons[0]) : nullptr,
                 std::string(kOnboardingThemes[i].label).c_str());
             onboardingThemeButtons[i] = btn;
+            g_object_set_data(G_OBJECT(btn), "modernime-theme-key",
+                              const_cast<char *>(kOnboardingThemes[i].key.data()));
             gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(btn), FALSE);
             addStyleClass(btn, "modernime-theme-tile");
             g_signal_connect(btn, "toggled", G_CALLBACK(+[](GtkToggleButton *button, gpointer data) {
                 auto &self = *static_cast<Impl *>(data);
                 if (self.refreshing || !gtk_toggle_button_get_active(button)) return;
-                for (std::size_t idx = 0; idx < self.onboardingThemeButtons.size(); ++idx) {
-                    if (GTK_WIDGET(button) == self.onboardingThemeButtons[idx]) {
-                        auto s = self.model.settings();
-                        s.candidateTheme = kOnboardingThemes[idx].theme;
-                        self.model.setSettings(std::move(s));
-                        if (self.changed) self.changed();
-                        break;
-                    }
+                const auto *key = static_cast<const char *>(
+                    g_object_get_data(G_OBJECT(button), "modernime-theme-key"));
+                if (!key) return;
+                for (const auto &theme : kOnboardingThemes) {
+                    if (theme.key != key) continue;
+                    auto s = self.model.settings();
+                    s.candidateTheme = theme.value;
+                    // The onboarding choice is explicitly an independent
+                    // candidate skin, so it must not imply a window skin.
+                    s.syncCandidateTheme = false;
+                    self.model.setSettings(std::move(s));
+                    if (self.changed) self.changed();
+                    break;
                 }
             }), this);
             gtk_box_pack_start(GTK_BOX(themeRow), btn, TRUE, TRUE, 0);
@@ -754,7 +754,7 @@ public:
             }
         }
         for (std::size_t i = 0; i < kOnboardingThemes.size(); ++i) {
-            if (kOnboardingThemes[i].theme == settings.candidateTheme) {
+            if (kOnboardingThemes[i].value == settings.candidateTheme) {
                 gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(onboardingThemeButtons[i]), TRUE);
                 break;
             }
@@ -893,7 +893,7 @@ public:
     GtkWidget *onboardingEnvAction = nullptr;
     GtkWidget *onboardingScheme = nullptr;
     GtkWidget *onboardingToggle = nullptr;
-    std::array<GtkWidget *, 4> onboardingThemeButtons{};
+    std::array<GtkWidget *, kOnboardingThemes.size()> onboardingThemeButtons{};
     GtkWidget *onboardingPrev = nullptr;
     GtkWidget *onboardingNext = nullptr;
     int onboardingStep = 0;

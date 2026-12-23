@@ -487,14 +487,14 @@ private:
             gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
         auto *sidebar = sidebarGuard.get();
         addStyleClass(sidebar, kSettingsSidebarClass);
-        gtk_widget_set_size_request(sidebar, 204, -1);
+        gtk_widget_set_size_request(sidebar, 216, -1);
         gtk_widget_set_hexpand(sidebar, FALSE);
 
         auto *brandBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
-        gtk_widget_set_margin_start(brandBox, 10);
-        gtk_widget_set_margin_end(brandBox, 10);
-        gtk_widget_set_margin_top(brandBox, 6);
-        gtk_widget_set_margin_bottom(brandBox, 10);
+        gtk_widget_set_size_request(brandBox, -1, 28);
+        gtk_widget_set_margin_start(brandBox, 4);
+        gtk_widget_set_margin_end(brandBox, 4);
+        gtk_widget_set_margin_bottom(brandBox, 14);
         auto *brandIcon = createSettingsBrandIcon(22);
         gtk_box_pack_start(GTK_BOX(brandBox), brandIcon, FALSE, FALSE, 0);
         auto *brandLabel = gtk_label_new(nullptr);
@@ -514,9 +514,7 @@ private:
                                     "仅在本地搜索设置名称和说明");
         setAccessibleWidgetText(searchEntry, "搜索设置",
                                 "仅在本地搜索设置名称和说明，按 Ctrl+F 聚焦");
-        gtk_widget_set_margin_start(searchEntry, 10);
-        gtk_widget_set_margin_end(searchEntry, 10);
-        gtk_widget_set_margin_bottom(searchEntry, 10);
+        gtk_widget_set_margin_bottom(searchEntry, 12);
         gtk_box_pack_start(GTK_BOX(sidebar), searchEntry, FALSE, FALSE, 0);
 
         searchPopover = createSettingsPopover(searchEntry);
@@ -551,24 +549,24 @@ private:
                              }
                          }), this);
 
-        auto *navBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        auto *navBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         navigationBox = navBox;
+        std::string_view previousGroup;
         for (const auto &definition : settingsNavigationDefinitions()) {
+            if (!previousGroup.empty() && previousGroup != definition.group) {
+                auto *separator = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+                addStyleClass(separator, "modernime-nav-separator");
+                gtk_widget_set_margin_top(separator, 12);
+                gtk_widget_set_margin_bottom(separator, 12);
+                gtk_box_pack_start(GTK_BOX(navBox), separator, FALSE, FALSE, 0);
+            }
+            previousGroup = definition.group;
             auto *button = gtk_button_new();
             addStyleClass(button, "modernime-nav-button");
             gtk_button_set_relief(GTK_BUTTON(button), GTK_RELIEF_NONE);
             gtk_widget_set_focus_on_click(button, FALSE);
             gtk_widget_set_hexpand(button, TRUE);
-            gtk_widget_set_margin_start(button, 10);
-            gtk_widget_set_margin_end(button, 10);
-            gtk_widget_set_margin_top(button, 1);
-            gtk_widget_set_margin_bottom(button, 1);
-
             auto *btnBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-            gtk_widget_set_margin_start(btnBox, 4);
-            gtk_widget_set_margin_end(btnBox, 4);
-            gtk_widget_set_margin_top(btnBox, 1);
-            gtk_widget_set_margin_bottom(btnBox, 1);
 
             auto *icon = createSettingsPageIcon(definition.id);
             addStyleClass(icon, "modernime-nav-icon");
@@ -601,6 +599,11 @@ private:
         gtk_container_add(GTK_CONTAINER(navScroller), navBox);
         gtk_box_pack_start(GTK_BOX(sidebar), navScroller, TRUE, TRUE, 0);
 
+        auto *version = gtk_label_new("v" MODERNIME_VERSION);
+        addStyleClass(version, "modernime-sidebar-footer");
+        gtk_widget_set_halign(version, GTK_ALIGN_START);
+        gtk_widget_set_margin_start(version, 4);
+        gtk_box_pack_end(GTK_BOX(sidebar), version, FALSE, FALSE, 0);
         return sidebarGuard.release();
     }
 
@@ -974,7 +977,7 @@ private:
         const auto &theme = model.settings().clientTheme;
         if (theme != appliedTheme) {
             auto *origin = findSettingsTarget(candidatesPage->widget(), "client-theme");
-            if (motion) motion->changeTheme(appliedTheme, theme, origin, restoringTheme ? 300 : 440);
+            if (motion) motion->changeTheme(appliedTheme, theme, origin, 180);
             else applySettingsTheme(theme);
             appliedTheme = theme;
         }

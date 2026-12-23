@@ -359,6 +359,21 @@ DictionarySaveResult DataController::saveDictionaryIfUnchanged(
         return DictionarySaveResult::Invalid;
     }
 
+    // UserDictionary's atomic writer creates missing parent directories, but
+    // the compare-and-save controller must acquire the same lock first. On a
+    // first save prepare only the parent, then take the existing lock and
+    // check the caller's baseline under it. A stale hash must not recreate
+    // an externally removed directory.
+    std::error_code ec;
+    if (expectedBaseline.kind != DictionaryExpectedBaseline::Kind::ExpectHash &&
+        !path.parent_path().empty()) {
+        std::filesystem::create_directories(path.parent_path(), ec);
+        if (ec) {
+            setErr("无法创建词典目录：" + ec.message());
+            return DictionarySaveResult::IoError;
+        }
+    }
+
     // Advisory lock using flock on .lock file
     const auto lockPath = path.string() + ".lock";
     int lockFd = open(lockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
@@ -388,7 +403,6 @@ DictionarySaveResult DataController::saveDictionaryIfUnchanged(
     }
     guard.fd = lockFd;
 
-    std::error_code ec;
     const bool exists = std::filesystem::exists(path, ec);
     if (ec) {
         setErr("无法检查现有词典文件：" + ec.message());

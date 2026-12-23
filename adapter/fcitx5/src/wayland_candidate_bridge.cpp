@@ -1,6 +1,7 @@
 #include "modernime/fcitx5/wayland_candidate_bridge.h"
 #include "modernime/fcitx5/fcitx_engine.h"
 #include "modernime/ui/wayland_candidate_frame.h"
+#include "modernime/ui/candidate_theme_resolver.h"
 
 #include <dbus_public.h>
 #include <fcitx/addonmanager.h>
@@ -8,6 +9,7 @@
 #include <fcitx/event.h>
 #include <fcitx/userinterfacemanager.h>
 #include <fcitx-utils/dbus/bus.h>
+#include <fcitx-utils/event.h>
 #include <fcitx-utils/dbus/servicewatcher.h>
 
 #include <cmath>
@@ -29,6 +31,19 @@ struct WaylandCandidateBridge::Impl {
         if (!addon) return;
         bus = addon->call<fcitx::IDBusModule::bus>();
         if (!bus) return;
+        themeResolver.emplace();
+        constexpr std::uint64_t themePollUs = 1500000;
+        themeTimer = instance.eventLoop().addTimeEvent(
+            CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + themePollUs, themePollUs,
+            [this](fcitx::EventSourceTime *source, std::uint64_t) {
+                // Fcitx does not run a GLib main loop in every Wayland
+                // configuration. Poll the cached GSettings backend here,
+                // away from input events. The next natural frame uses it.
+                themeResolver->refreshSystemTheme();
+                source->setNextInterval(themePollUs);
+                source->setEnabled(true);
+                return true;
+            });
         watcher = std::make_unique<fcitx::dbus::ServiceWatcher>(*bus);
         const auto ownerChanged = [this](const std::string &name, const std::string &,
                                          const std::string &owner) {
@@ -145,7 +160,7 @@ struct WaylandCandidateBridge::Impl {
                     item.readingHintAfterCharIndex = word->readingHintAfterCharIndex();
                 }
                 return item;
-            });
+            }, themeResolver ? themeResolver->resolve(settings) : settings.candidateTheme);
         if (frame.png.empty()) return;
         list->setPageBoundaries(frame.boundaries);
         if (frame.layout.candidates.size() != static_cast<std::size_t>(list->size())) return;
@@ -179,6 +194,8 @@ struct WaylandCandidateBridge::Impl {
     std::weak_ptr<fcitx::CandidateList> displayedList;
     ui::WaylandCandidateFrame frame;
     core::ModernIMESettings settings;
+    std::optional<ui::CandidateThemeResolver> themeResolver;
+    std::unique_ptr<fcitx::EventSourceTime> themeTimer;
 };
 
 WaylandCandidateBridge::WaylandCandidateBridge(fcitx::Instance &instance)

@@ -183,11 +183,15 @@ int main(int argc, char **argv) {
         auto *themePaper = targetWidget("candidate-theme-paper");
         auto *spacing = targetWidget("candidate-spacing");
         auto *spacingCompact = targetWidget("candidate-spacing-compact");
-        auto *clientTheme = targetWidget("client-theme");
+        auto *clientObsidian = targetWidget("client-theme-obsidian");
+        auto *clientPaper = targetWidget("client-theme-paper");
+        auto *clientSystem = targetWidget("client-theme-system");
+        auto *independent = targetWidget("sync-candidate-theme");
         auto *shape = targetWidget("candidate-shape");
         auto *shapeCapsule = targetWidget("candidate-shape-capsule");
         assert(font && themeDark && themePaper && spacing && spacingCompact &&
-               clientTheme && shape && shapeCapsule);
+               clientObsidian && clientPaper && clientSystem && independent && shape && shapeCapsule);
+        gtk_switch_set_active(GTK_SWITCH(independent), TRUE);
         const auto beforeAppearance = currentSettingsHash(paths.settingsFile);
         auto *description = pango_font_description_from_string("DejaVu Sans 20");
         gtk_font_chooser_set_font_desc(GTK_FONT_CHOOSER(font), description);
@@ -195,7 +199,7 @@ int main(int argc, char **argv) {
         g_signal_emit_by_name(font, "font-set");
         gtk_button_clicked(GTK_BUTTON(themeDark));
         gtk_button_clicked(GTK_BUTTON(spacingCompact));
-        modernime::settings::setSettingsChoiceActive(clientTheme, 3);
+        gtk_button_clicked(GTK_BUTTON(clientObsidian));
         const auto afterObsidian = waitForAutoSave(paths.settingsFile, beforeAppearance, window);
         const auto saved = modernime::core::SettingsStore::load(paths.settingsFile);
         assert(saved.isSuccess());
@@ -209,7 +213,7 @@ int main(int argc, char **argv) {
         // Select a swatch through the actual color swatch tile.
         gtk_button_clicked(GTK_BUTTON(themePaper));
         gtk_button_clicked(GTK_BUTTON(shapeCapsule));
-        modernime::settings::setSettingsChoiceActive(clientTheme, 2);
+        gtk_button_clicked(GTK_BUTTON(clientPaper));
         const auto afterPaper = waitForAutoSave(paths.settingsFile, afterObsidian, window);
         const auto preset = modernime::core::SettingsStore::load(paths.settingsFile);
         assert(preset.isSuccess() && preset.settings.clientTheme == "paper");
@@ -217,10 +221,10 @@ int main(int argc, char **argv) {
         assert(preset.settings.candidateShape == modernime::core::CandidateShape::Capsule);
 
         // Selecting system client theme persists cleanly as "system".
-        modernime::settings::setSettingsChoiceActive(clientTheme, 6);
+        gtk_button_clicked(GTK_BUTTON(clientSystem));
         waitForAutoSave(paths.settingsFile, afterPaper, window);
         assert(modernime::core::SettingsStore::load(paths.settingsFile).settings.clientTheme == "system");
-        modernime::settings::setSettingsChoiceActive(clientTheme, 2);
+        gtk_button_clicked(GTK_BUTTON(clientPaper));
         waitUntil([&] {
             return modernime::core::SettingsStore::load(paths.settingsFile).settings.clientTheme == "paper";
         });

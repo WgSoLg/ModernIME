@@ -1,10 +1,13 @@
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PANGOCAIRO REQUIRED IMPORTED_TARGET pangocairo)
+# Gio is part of the existing GLib development package used by Pango/GTK.
+pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
 
 add_library(modernime_ui_layout STATIC
     src/candidate_bar_layout.cpp
     src/candidate_pagination.cpp
     src/candidate_bar_renderer.cpp
+    src/candidate_theme_resolver.cpp
     src/cairo_render_surface.cpp
     src/wayland_candidate_frame.cpp
 )
@@ -12,7 +15,7 @@ set_target_properties(modernime_ui_layout PROPERTIES POSITION_INDEPENDENT_CODE O
 target_include_directories(modernime_ui_layout PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
-target_link_libraries(modernime_ui_layout PUBLIC modernime_core PkgConfig::PANGOCAIRO)
+target_link_libraries(modernime_ui_layout PUBLIC modernime_core PkgConfig::PANGOCAIRO PRIVATE PkgConfig::GIO)
 modernime_enable_warnings(modernime_ui_layout)
 
 if(MODERNIME_BUILD_FCITX5)

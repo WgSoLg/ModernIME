@@ -1,4 +1,5 @@
 #include "modernime/settings/pages/candidates_page.h"
+#include "modernime/core/settings.h"
 #include "modernime/settings/page_registry.h"
 #include "modernime/settings/settings_shell_state.h"
 
@@ -26,6 +27,18 @@ int main() {
         }
     }
     assert(foundCandidatesPage);
+
+    // Theme selectors are ordered for presentation, but serialized by their stable keys.
+    static_assert(modernime::core::kClientThemes.size() == 5);
+    static_assert(modernime::core::kCandidateThemes.size() == 4);
+    constexpr std::array<std::string_view, 5> clientKeys{
+        "system", "pure", "paper", "jade", "obsidian"};
+    constexpr std::array<std::string_view, 4> candidateKeys{
+        "light", "paper", "jade", "dark"};
+    for (std::size_t i = 0; i < clientKeys.size(); ++i)
+        assert(modernime::core::kClientThemes[i].key == clientKeys[i]);
+    for (std::size_t i = 0; i < candidateKeys.size(); ++i)
+        assert(modernime::core::kCandidateThemes[i].key == candidateKeys[i]);
 
     // 3. Focus route for candidate validation issues
     const auto pageSizeRoute = settingsFocusRouteForIssue("candidate.page_size");

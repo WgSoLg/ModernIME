@@ -36,10 +36,8 @@ core::CandidateTheme matchedCandidateThemeForClient(std::string_view clientTheme
     const auto resolved = resolveClientTheme(clientTheme);
     if (resolved == "jade") return core::CandidateTheme::Jade;
     if (resolved == "paper") return core::CandidateTheme::Paper;
-    if (resolved == "obsidian") return core::CandidateTheme::Midnight;
-    if (resolved == "dusk") return core::CandidateTheme::Dusk;
-    if (resolved == "contrast") return core::CandidateTheme::HighContrast;
-    return core::CandidateTheme::ClassicBlue;
+    if (resolved == "obsidian") return core::CandidateTheme::Dark;
+    return core::CandidateTheme::Light;
 }
 
 void swatchRoundedRect(cairo_t *cr, double x, double y, double width, double height, double radius) {
@@ -56,6 +54,7 @@ void swatchRoundedRect(cairo_t *cr, double x, double y, double width, double hei
 GtkWidget *createThemeSwatchPreview(core::CandidateTheme theme) {
     auto sample = core::defaultSettings();
     sample.candidateTheme = theme;
+    sample.candidateStyle = core::CandidateStyle::Minimal;
     const auto palette = ui::RenderStyle::fromSettings(sample);
     constexpr int kWidth = 34;
     constexpr int kHeight = 20;
@@ -84,13 +83,7 @@ GtkWidget *createThemeSwatchPreview(core::CandidateTheme theme) {
     cairo_fill(cr);
     cairo_restore(cr);
 
-    const bool darkPanel = palette.panel.red + palette.panel.green + palette.panel.blue < 1.5;
-    cairo_set_source_rgba(
-        cr,
-        (palette.border.red + (darkPanel ? 0.65 : 0.45)) * 0.5,
-        (palette.border.green + (darkPanel ? 0.68 : 0.48)) * 0.5,
-        (palette.border.blue + (darkPanel ? 0.72 : 0.52)) * 0.5,
-        darkPanel ? 0.65 : 0.75);
+    setColor(palette.border);
     cairo_set_line_width(cr, 1.0);
     swatchRoundedRect(cr, 0.5, 0.5, kWidth - 1.0, kHeight - 1.0, 4.0);
     cairo_stroke(cr);
@@ -103,29 +96,150 @@ GtkWidget *createThemeSwatchPreview(core::CandidateTheme theme) {
     return image;
 }
 
-void finishPanelPreferences(GWeakRef *status, GError *error) {
-    if (auto *label = g_weak_ref_get(status)) {
-        const auto message = error == nullptr ? std::string("已打开 GNOME 面板设置，修改立即生效")
-            : std::string("无法打开 GNOME 面板设置：") + error->message;
-        gtk_label_set_text(GTK_LABEL(label), message.c_str());
-        g_object_unref(label);
-    }
-    g_clear_error(&error);
-    g_weak_ref_clear(status);
-    delete status;
+// The miniatures use the production client palette and the production candidate
+// renderer's minimal palette; no theme colors are duplicated in the GTK page.
+void drawClientThemeThumbnail(cairo_t *cr, std::string_view key, double width, double height) {
+    const auto colors = settingsThemeThumbnailColors(key);
+    auto sample = core::defaultSettings();
+    sample.candidateTheme = matchedCandidateThemeForClient(key);
+    sample.candidateStyle = core::CandidateStyle::Minimal;
+    const auto palette = ui::RenderStyle::fromSettings(sample);
+    auto fill = [&](std::size_t color, double x, double y, double w, double h, double radius,
+                    double opacity = 1.0) {
+        auto ink = colors[color];
+        ink.alpha *= opacity;
+        gdk_cairo_set_source_rgba(cr, &ink);
+        swatchRoundedRect(cr, x, y, w, h, radius);
+        cairo_fill(cr);
+    };
+    auto candidateFill = [&](const ui::Color &color, double x, double y, double w, double h, double radius) {
+        cairo_set_source_rgba(cr, color.red, color.green, color.blue, color.alpha);
+        swatchRoundedRect(cr, x, y, w, h, radius);
+        cairo_fill(cr);
+    };
+    auto outline = [&](const ui::Color &color, double x, double y, double w, double h, double radius,
+                       double opacity = 1.0) {
+        if (w <= 1.0 || h <= 1.0) return;
+        cairo_set_source_rgba(cr, color.red, color.green, color.blue, color.alpha * opacity);
+        cairo_set_line_width(cr, 1.0);
+        swatchRoundedRect(cr, x + .5, y + .5, w - 1.0, h - 1.0, std::max(0.0, radius - .5));
+        cairo_stroke(cr);
+    };
+
+    gdk_cairo_set_source_rgba(cr, &colors[0]);
+    cairo_paint(cr);
+    fill(2, 0, 0, 26, height, 0);
+    // Use the miniature's own palette rather than the currently active
+    // window CSS. A fine divider preserves the dark sidebar silhouette.
+    candidateFill(palette.border, 25.0, 0, 1.0, height, 0);
+    for (int i = 0; i < 4; ++i)
+        fill(i == 0 ? 5 : 3, 5, 9 + 11 * i, 14, 2, 1, i == 0 ? .9 : .45);
+    const double cardWidth = std::max(12.0, width - 40.0);
+    fill(1, 33, 8, cardWidth, 28, 4);
+    outline(palette.border, 33, 8, cardWidth, 28, 4, .72);
+    fill(3, 38, 15, std::min(30.0, cardWidth * .44), 2, 1, .55);
+    fill(4, 38, 22, std::min(21.0, cardWidth * .35), 7, 3.5);
+
+    candidateFill(palette.panel, 33, 45, cardWidth, 15, 4);
+    outline(palette.border, 33, 45, cardWidth, 15, 4);
+    const auto selectedWidth = std::min(17.0, cardWidth * .30);
+    candidateFill(palette.selected, 36, 48, selectedWidth, 9, 2);
+    outline(palette.selectedEdgeTop, 36, 48, selectedWidth, 9, 2);
+
+    // Several short words are visually distinct from a single long rule.
+    // Fit all three inside the existing bar, even at its minimum width.
+    const double available = std::max(2.0, cardWidth - 29.0);
+    const double gap = std::min(4.0, available / 8.0);
+    const double segment = std::min(14.0, (available - 2.0 * gap) / 3.0);
+    auto secondary = palette.text;
+    secondary.alpha *= .55;
+    for (int i = 0; i < 3; ++i)
+        candidateFill(secondary, 57 + i * (segment + gap), 52, segment, 2, 1);
 }
 
-void openPanelPreferences(GtkButton *, gpointer label) {
-    gtk_widget_show(GTK_WIDGET(label));
-    gtk_label_set_text(GTK_LABEL(label), "正在打开面板设置…");
-    auto *status = new GWeakRef;
-    g_weak_ref_init(status, label);
+GtkWidget *createClientThemeThumbnail(std::string_view key) {
+    auto *thumbnail = gtk_drawing_area_new();
+    // The four homogeneous columns must fit the existing 720px window.
+    // This is only a minimum: thumbnail drawing still stretches to the full
+    // allocated width of the card, including in the normal 980px window.
+    gtk_widget_set_size_request(thumbnail, 88, 70);
+    gtk_widget_set_hexpand(thumbnail, TRUE);
+    g_object_set_data_full(G_OBJECT(thumbnail), "modernime-theme-key",
+                           g_strdup(std::string(key).c_str()), g_free);
+    g_signal_connect(thumbnail, "draw", G_CALLBACK(+[](GtkWidget *widget, cairo_t *cr, gpointer) -> gboolean {
+        const auto *theme = static_cast<const char *>(g_object_get_data(G_OBJECT(widget), "modernime-theme-key"));
+        const double width = gtk_widget_get_allocated_width(widget);
+        const double height = gtk_widget_get_allocated_height(widget);
+        cairo_save(cr);
+        swatchRoundedRect(cr, 0, 0, width, height, 8);
+        cairo_clip(cr);
+        if (g_strcmp0(theme, "system") == 0) {
+            drawClientThemeThumbnail(cr, "pure", width, height);
+            cairo_move_to(cr, width, 0);
+            cairo_line_to(cr, width, height);
+            cairo_line_to(cr, 0, height);
+            cairo_close_path(cr);
+            cairo_clip(cr);
+            drawClientThemeThumbnail(cr, "obsidian", width, height);
+        } else {
+            drawClientThemeThumbnail(cr, theme, width, height);
+        }
+        cairo_restore(cr);
+        return FALSE;
+    }), nullptr);
+    return thumbnail;
+}
+
+void bindThemeKey(GtkWidget *widget, std::string_view key) {
+    g_object_set_data_full(G_OBJECT(widget), "modernime-theme-key",
+                           g_strdup(std::string(key).c_str()), g_free);
+}
+
+std::string_view themeKey(GtkWidget *widget) {
+    const auto *key = static_cast<const char *>(g_object_get_data(G_OBJECT(widget), "modernime-theme-key"));
+    return key == nullptr ? std::string_view{} : std::string_view(key);
+}
+
+GtkWidget *appendGroup(GtkWidget *page, const char *title) {
+    auto *group = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    auto *label = gtk_label_new(title);
+    addStyleClass(label, "modernime-group-label");
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0F);
+    gtk_box_pack_start(GTK_BOX(group), label, FALSE, FALSE, 0);
+    auto *card = createSectionCard("", "");
+    gtk_box_pack_start(GTK_BOX(group), card, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(page), group, FALSE, FALSE, 0);
+    return card;
+}
+
+// Opening the system dialog is its own success feedback. Only a failed request
+// needs to surface in the settings window; the preview is never a status area.
+void finishPanelPreferences(GWeakRef *request, GError *error) {
+    if (auto *button = g_weak_ref_get(request)) {
+        auto *parent = gtk_widget_get_toplevel(GTK_WIDGET(button));
+        if (error != nullptr && GTK_IS_WINDOW(parent)) {
+            auto *dialog = gtk_message_dialog_new(GTK_WINDOW(parent), GTK_DIALOG_DESTROY_WITH_PARENT,
+                GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "%s", "无法打开 GNOME 面板设置");
+            gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", error->message);
+            g_signal_connect_swapped(dialog, "response", G_CALLBACK(gtk_widget_destroy), dialog);
+            gtk_widget_show(dialog);
+        }
+        g_object_unref(button);
+    }
+    g_clear_error(&error);
+    g_weak_ref_clear(request);
+    delete request;
+}
+
+void openPanelPreferences(GtkButton *button, gpointer) {
+    auto *request = new GWeakRef;
+    g_weak_ref_init(request, button);
     g_bus_get(G_BUS_TYPE_SESSION, nullptr, +[](GObject *, GAsyncResult *result, gpointer data) {
         GError *error = nullptr;
         auto *connection = g_bus_get_finish(result, &error);
-        auto *pendingStatus = static_cast<GWeakRef *>(data);
+        auto *pending = static_cast<GWeakRef *>(data);
         if (connection == nullptr) {
-            finishPanelPreferences(pendingStatus, error);
+            finishPanelPreferences(pending, error);
             return;
         }
         g_dbus_connection_call(connection, "org.gnome.Shell.Extensions",
@@ -138,9 +252,9 @@ void openPanelPreferences(GtkButton *, gpointer label) {
                 auto *value = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), reply, &callError);
                 if (value != nullptr) g_variant_unref(value);
                 finishPanelPreferences(static_cast<GWeakRef *>(state), callError);
-            }, pendingStatus);
+            }, pending);
         g_object_unref(connection);
-    }, status);
+    }, request);
 }
 
 double previewMix(double from, double to, double progress) {
@@ -224,12 +338,12 @@ public:
     void refresh() {
         refreshing = true;
         const auto &settings = model.settings();
-        for (std::size_t i = 0; i < core::kClientThemes.size(); ++i) {
-            if (core::kClientThemes[i].key == settings.clientTheme) {
-                setSettingsChoiceActive(clientTheme, static_cast<int>(i));
-            }
+        for (auto *tile : clientThemeTiles) {
+            if (themeKey(tile) == settings.clientTheme)
+                gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(tile), TRUE);
         }
-        gtk_switch_set_active(GTK_SWITCH(syncCandidateTheme), settings.syncCandidateTheme);
+        gtk_switch_set_active(GTK_SWITCH(syncCandidateTheme), !settings.syncCandidateTheme);
+        gtk_revealer_set_reveal_child(GTK_REVEALER(candidateThemeRevealer), !settings.syncCandidateTheme);
         setSettingsChoiceActive(candidatePageSize,
                                 settings.candidatePageSize - core::kMinimumCandidatePageSize);
         gtk_spin_button_set_value(GTK_SPIN_BUTTON(candidateFontSize),
@@ -239,7 +353,11 @@ public:
         gtk_font_chooser_set_font_desc(GTK_FONT_CHOOSER(candidateFontFamily), font);
         pango_font_description_free(font);
         for (std::size_t i = 0; i < core::kCandidateThemes.size(); ++i) {
-            if (core::kCandidateThemes[i].value == settings.candidateTheme) {
+            const auto selected = settings.syncCandidateTheme
+                ? matchedCandidateThemeForClient(settings.clientTheme) : settings.candidateTheme;
+            const auto found = std::find_if(core::kCandidateThemes.begin(), core::kCandidateThemes.end(),
+                [&](const auto &option) { return option.key == themeKey(candidateThemeTiles[i]); });
+            if (found != core::kCandidateThemes.end() && found->value == selected) {
                 gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(candidateThemeTiles[i]), TRUE);
             }
         }
@@ -267,7 +385,11 @@ public:
             gtk_popover_popup(GTK_POPOVER(sandboxPopover));
             return focusWidgetOrFallback(sandboxEntry, sandboxTrigger);
         }
-        if (target == "client-theme") return focusWidgetOrFallback(clientTheme);
+        if (target == "client-theme") {
+            for (auto *tile : clientThemeTiles)
+                if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(tile)))
+                    return focusWidgetOrFallback(tile, clientTheme);
+        }
         if (target == "sync-candidate-theme") return focusWidgetOrFallback(syncCandidateTheme);
         if (target == "candidate-page-size") {
             return focusWidgetOrFallback(candidatePageSize, candidatePageSizeFallback);
@@ -279,6 +401,8 @@ public:
             return focusWidgetOrFallback(candidateFontFamily, candidateFontSizeFallback);
         }
         if (target == "candidate-theme") {
+            if (!gtk_switch_get_active(GTK_SWITCH(syncCandidateTheme)))
+                return focusWidgetOrFallback(syncCandidateTheme);
             for (auto *tile : candidateThemeTiles) {
                 if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(tile))) {
                     return focusWidgetOrFallback(tile, candidateThemeGrid);
@@ -323,10 +447,10 @@ private:
             page, {sandboxTrigger, previewBackdropButtons[0], previewBackdropButtons[1],
                    previewBackdropButtons[2], previewExample, nativePanelSettings,
                    clientTheme, syncCandidateTheme, candidateThemeGrid,
-                   candidatePageSize, candidateFontFamily, candidateFontSize,
                    candidateShapes[0], candidateShapes[1], candidateShapes[2],
                    candidateStyles[0], candidateStyles[1], candidateStyles[2],
-                   candidateSpacings[0], candidateSpacings[1], candidateSpacings[2]});
+                   candidateSpacings[0], candidateSpacings[1], candidateSpacings[2],
+                   candidateFontFamily, candidateFontSize, candidatePageSize});
         refresh();
         pageGuard.release();
     }
@@ -374,12 +498,51 @@ private:
         gtk_widget_set_hexpand(previewCard, TRUE);
         gtk_box_pack_start(GTK_BOX(page), previewCard, FALSE, FALSE, 0);
 
-        auto *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        auto *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+        addStyleClass(header, "modernime-preview-tools");
         compositionLabel = gtk_label_new(nullptr);
         addStyleClass(compositionLabel, "modernime-composition-text");
         gtk_widget_set_halign(compositionLabel, GTK_ALIGN_START);
         gtk_widget_set_valign(compositionLabel, GTK_ALIGN_CENTER);
-        gtk_box_pack_start(GTK_BOX(header), compositionLabel, TRUE, TRUE, 0);
+        // Paint only the mock preedit text, not its cursor. Use the label's own
+        // Pango layout, so a change of font or example cannot desynchronise the underline.
+        g_signal_connect(compositionLabel, "draw",
+            G_CALLBACK(+[](GtkWidget *widget, cairo_t *cr, gpointer) -> gboolean {
+                auto *layout = gtk_label_get_layout(GTK_LABEL(widget));
+                const std::string_view text(pango_layout_get_text(layout));
+                if (text.size() < 2 || text.back() != '|') return FALSE;
+                int offsetX = 0;
+                int offsetY = 0;
+                gtk_label_get_layout_offsets(GTK_LABEL(widget), &offsetX, &offsetY);
+                // GtkLabel has no own GdkWindow: its offsets include the
+                // widget allocation while the draw context is widget-local.
+                GtkAllocation allocation{};
+                gtk_widget_get_allocation(widget, &allocation);
+                offsetX -= allocation.x;
+                offsetY -= allocation.y;
+                PangoRectangle begin{};
+                PangoRectangle end{};
+                pango_layout_get_cursor_pos(layout, 0, &begin, nullptr);
+                pango_layout_get_cursor_pos(layout, static_cast<int>(text.size() - 1), &end, nullptr);
+                const double x0 = offsetX + static_cast<double>(begin.x) / PANGO_SCALE;
+                const double x1 = offsetX + static_cast<double>(end.x) / PANGO_SCALE;
+                const double y = std::min(
+                    offsetY + static_cast<double>(pango_layout_get_baseline(layout)) / PANGO_SCALE + 2.5,
+                    gtk_widget_get_allocated_height(widget) - 1.0);
+                GdkRGBA ink{};
+                auto *context = gtk_widget_get_style_context(widget);
+                gtk_style_context_get_color(context, gtk_style_context_get_state(context), &ink);
+                ink.alpha *= 0.70;
+                cairo_save(cr);
+                gdk_cairo_set_source_rgba(cr, &ink);
+                for (double x = x0 + 0.75; x + 0.75 <= x1; x += 3.0) {
+                    cairo_new_sub_path(cr);
+                    cairo_arc(cr, x, y, 0.70, 0.0, 2.0 * G_PI);
+                }
+                cairo_fill(cr);
+                cairo_restore(cr);
+                return FALSE;
+            }), nullptr);
 
         previewExample = createSettingsChoice();
         for (const auto *text : {"日常单字", "日常词语", "混合词组", "长词", "英文释义", "读音提示"}) {
@@ -388,6 +551,7 @@ private:
         setSettingsChoiceActive(previewExample, 1);
         setTarget(previewExample, "candidate-preview-example");
         setAccessibleWidgetText(previewExample, "预览示例", "切换预览示例，不影响实际学习记录");
+        gtk_widget_set_size_request(previewExample, 112, -1);
         gtk_box_pack_end(GTK_BOX(header), previewExample, FALSE, FALSE, 0);
 
         auto *backdropSelector = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
@@ -423,18 +587,25 @@ private:
             gtk_box_pack_start(GTK_BOX(backdropSelector), button, FALSE, FALSE, 0);
         }
         gtk_box_pack_end(GTK_BOX(header), backdropSelector, FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(previewCard), header, FALSE, FALSE, 0);
 
         previewStage = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         addStyleClass(previewStage, "modernime-preview-stage");
-        gtk_widget_set_margin_top(previewStage, 6);
         gtk_widget_set_hexpand(previewStage, TRUE);
+        letterOpening = gtk_label_new("李老师：");
+        addStyleClass(letterOpening, "modernime-letter-opening");
+        gtk_label_set_xalign(GTK_LABEL(letterOpening), 0.0F);
+        gtk_box_pack_start(GTK_BOX(previewStage), letterOpening, FALSE, FALSE, 0);
+        gtk_widget_set_margin_start(compositionLabel, 34);
+        gtk_box_pack_start(GTK_BOX(previewStage), compositionLabel, FALSE, FALSE, 0);
         candidatePreview = gtk_drawing_area_new();
         gtk_widget_set_has_window(candidatePreview, FALSE);
         setTarget(candidatePreview, "candidate-preview");
         gtk_widget_set_hexpand(candidatePreview, TRUE);
+        gtk_widget_set_margin_start(candidatePreview, 34);
+        gtk_widget_set_margin_top(candidatePreview, 4);
         gtk_box_pack_start(GTK_BOX(previewStage), candidatePreview, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(previewCard), previewStage, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(previewCard), header, FALSE, FALSE, 0);
         g_signal_connect(candidatePreview, "draw", G_CALLBACK(onPreviewDraw), this);
         g_signal_connect(candidatePreview, "size-allocate",
                          G_CALLBACK(+[](GtkWidget *, GtkAllocation *allocation, gpointer data) {
@@ -477,144 +648,145 @@ private:
             g_getenv("WAYLAND_DISPLAY") != nullptr) {
             const auto *desktop = g_getenv("XDG_CURRENT_DESKTOP");
             if (desktop != nullptr && std::string_view(desktop).find("GNOME") != std::string_view::npos) {
-                auto *panelBar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-                gtk_widget_set_margin_top(panelBar, 8);
-                auto *panelNote = gtk_label_new("Wayland 下候选窗由 GNOME 面板渲染，样式可在此同步");
-                addStyleClass(panelNote, "modernime-description");
-                gtk_label_set_xalign(GTK_LABEL(panelNote), 0.0F);
-                gtk_box_pack_start(GTK_BOX(panelBar), panelNote, TRUE, TRUE, 0);
-
-                auto *nativeHint = gtk_label_new("");
-                gtk_widget_set_no_show_all(nativeHint, TRUE);
-                addStyleClass(nativeHint, "modernime-description");
-                gtk_label_set_xalign(GTK_LABEL(nativeHint), 0.0F);
-
                 nativePanelSettings = gtk_button_new_with_label("面板设置");
                 addStyleClass(nativePanelSettings, "modernime-subpage-btn");
                 setTarget(nativePanelSettings, "native-panel-settings");
-                g_signal_connect(nativePanelSettings, "clicked", G_CALLBACK(openPanelPreferences), nativeHint);
-                gtk_box_pack_end(GTK_BOX(panelBar), nativePanelSettings, FALSE, FALSE, 0);
-                gtk_box_pack_start(GTK_BOX(previewCard), panelBar, FALSE, FALSE, 0);
-                gtk_box_pack_start(GTK_BOX(previewCard), nativeHint, FALSE, FALSE, 0);
+                g_signal_connect(nativePanelSettings, "clicked", G_CALLBACK(openPanelPreferences), nullptr);
+                gtk_box_pack_start(GTK_BOX(header), nativePanelSettings, FALSE, FALSE, 0);
             }
         }
     }
 
+    // Keep the mark's allocation so the caption does not jump. Whole-widget
+    // opacity is reliable even when a native GTK theme draws its own text shadow.
+    static void bindThemeCheck(GtkWidget *tile, GtkWidget *check) {
+        atk_object_set_role(gtk_widget_get_accessible(check), ATK_ROLE_REDUNDANT_OBJECT);
+        gtk_widget_set_opacity(check, gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(tile)) ? 1.0 : 0.0);
+        g_signal_connect_object(tile, "toggled",
+            G_CALLBACK(+[](GtkToggleButton *button, GtkWidget *mark) {
+                gtk_widget_set_opacity(mark, gtk_toggle_button_get_active(button) ? 1.0 : 0.0);
+            }), check, G_CONNECT_DEFAULT);
+    }
+
     void buildThemeCard() {
-        appearanceActions = createSectionCard("", "");
-        gtk_box_pack_start(GTK_BOX(page), appearanceActions, FALSE, FALSE, 0);
-
-        clientTheme = createSettingsChoice();
-        for (const auto &option : core::kClientThemes) {
-            appendSettingsPaletteChoice(clientTheme, option.label, settingsThemeColors(option.key));
-        }
+        appearanceActions = appendGroup(page, "皮肤");
+        clientTheme = gtk_grid_new();
+        addStyleClass(clientTheme, "modernime-client-theme-grid");
+        gtk_grid_set_row_spacing(GTK_GRID(clientTheme), 10);
+        gtk_grid_set_column_spacing(GTK_GRID(clientTheme), 10);
+        gtk_grid_set_column_homogeneous(GTK_GRID(clientTheme), TRUE);
+        gtk_widget_set_hexpand(clientTheme, TRUE);
         setTarget(clientTheme, "client-theme");
-        setAccessibleWidgetText(clientTheme, "界面主题", "即时切换设置窗口配色，可选择跟随系统深浅色");
-        gtk_box_pack_start(GTK_BOX(appearanceActions), createSettingRow(
-            "界面主题", "", clientTheme), FALSE, FALSE, 0);
-        g_signal_connect(clientTheme, "changed", G_CALLBACK(+[](GtkWidget *, gpointer data) {
-            auto *self = static_cast<Impl *>(data);
-            if (self->refreshing) return;
-            auto settings = self->model.settings();
-            const int selected = settingsChoiceActive(self->clientTheme);
-            if (selected < 0 || static_cast<std::size_t>(selected) >= core::kClientThemes.size()) return;
-            settings.clientTheme = core::kClientThemes[static_cast<std::size_t>(selected)].key;
-            if (settings.syncCandidateTheme) {
-                settings.candidateTheme = matchedCandidateThemeForClient(settings.clientTheme);
-            }
-            self->model.setSettings(std::move(settings));
-            if (self->model.settings().syncCandidateTheme) {
+        setAccessibleWidgetText(clientTheme, "界面皮肤", "即时切换设置窗口配色，可选择跟随系统深浅色");
+        for (std::size_t i = 0; i < core::kClientThemes.size(); ++i) {
+            const auto &option = core::kClientThemes[i];
+            auto *tile = gtk_radio_button_new_from_widget(i ? GTK_RADIO_BUTTON(clientThemeTiles[0]) : nullptr);
+            clientThemeTiles[i] = tile;
+            gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(tile), FALSE);
+            gtk_widget_set_hexpand(tile, TRUE);
+            addStyleClass(tile, "modernime-client-theme-tile");
+            bindThemeKey(tile, option.key);
+            setTarget(tile, "client-theme-" + std::string(option.key));
+            setAccessibleWidgetText(tile, option.label, "切换界面皮肤为" + std::string(option.label));
+            auto *body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+            gtk_box_pack_start(GTK_BOX(body), createClientThemeThumbnail(option.key), FALSE, FALSE, 0);
+            auto *caption = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+            addStyleClass(caption, "modernime-client-theme-caption");
+            auto *label = gtk_label_new(std::string(option.label).c_str());
+            gtk_label_set_xalign(GTK_LABEL(label), 0.0F);
+            gtk_box_pack_start(GTK_BOX(caption), label, TRUE, TRUE, 0);
+            auto *check = gtk_label_new("✓");
+            addStyleClass(check, "modernime-client-theme-check");
+            bindThemeCheck(tile, check);
+            gtk_box_pack_end(GTK_BOX(caption), check, FALSE, FALSE, 0);
+            gtk_box_pack_start(GTK_BOX(body), caption, FALSE, FALSE, 0);
+            gtk_container_add(GTK_CONTAINER(tile), body);
+            gtk_grid_attach(GTK_GRID(clientTheme), tile, static_cast<int>(i % 4), static_cast<int>(i / 4), 1, 1);
+            g_signal_connect(tile, "toggled", G_CALLBACK(+[](GtkToggleButton *button, gpointer data) {
+                auto *self = static_cast<Impl *>(data);
+                if (self == nullptr || self->refreshing || !gtk_toggle_button_get_active(button)) return;
+                const auto key = themeKey(GTK_WIDGET(button));
+                if (key.empty()) return;
+                auto settings = self->model.settings();
+                settings.clientTheme = key;
+                if (settings.syncCandidateTheme)
+                    settings.candidateTheme = matchedCandidateThemeForClient(settings.clientTheme);
+                self->model.setSettings(std::move(settings));
                 self->refresh();
-            }
-            if (self->changed) self->changed();
-        }), this);
-
+                if (self->changed) self->changed();
+            }), this);
+        }
+        gtk_box_pack_start(GTK_BOX(appearanceActions), clientTheme, FALSE, FALSE, 0);
         syncCandidateTheme = gtk_switch_new();
         setTarget(syncCandidateTheme, "sync-candidate-theme");
         gtk_box_pack_start(GTK_BOX(appearanceActions), createSettingRow(
-            "候选配色跟随界面主题", "关闭后可独立选择任意输入框皮肤。", syncCandidateTheme), FALSE, FALSE, 0);
+            "候选栏单独配色", "关闭时，候选栏随皮肤变化。", syncCandidateTheme), FALSE, FALSE, 0);
         g_signal_connect(syncCandidateTheme, "notify::active", G_CALLBACK(+[](GObject *, GParamSpec *, gpointer data) {
             auto *self = static_cast<Impl *>(data);
             if (self == nullptr || self->refreshing) return;
             auto settings = self->model.settings();
-            settings.syncCandidateTheme = gtk_switch_get_active(GTK_SWITCH(self->syncCandidateTheme));
-            if (settings.syncCandidateTheme) {
+            settings.syncCandidateTheme = !gtk_switch_get_active(GTK_SWITCH(self->syncCandidateTheme));
+            if (settings.syncCandidateTheme)
                 settings.candidateTheme = matchedCandidateThemeForClient(settings.clientTheme);
-            }
             self->model.setSettings(std::move(settings));
             self->refresh();
             if (self->changed) self->changed();
         }), this);
-
-        auto *paletteBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
-        gtk_widget_set_margin_top(paletteBox, 12);
-        gtk_widget_set_margin_bottom(paletteBox, 14);
-        auto *paletteHeader = gtk_label_new("候选栏配色");
-        addStyleClass(paletteHeader, "modernime-setting-title");
-        gtk_widget_set_halign(paletteHeader, GTK_ALIGN_START);
-        gtk_box_pack_start(GTK_BOX(paletteBox), paletteHeader, FALSE, FALSE, 0);
-
-        candidateThemeGrid = gtk_flow_box_new();
+        candidateThemeRevealer = gtk_revealer_new();
+        gtk_revealer_set_transition_type(GTK_REVEALER(candidateThemeRevealer), GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
+        gtk_revealer_set_transition_duration(GTK_REVEALER(candidateThemeRevealer), 160);
+        candidateThemeGrid = gtk_grid_new();
         addStyleClass(candidateThemeGrid, "modernime-theme-grid");
+        addStyleClass(candidateThemeGrid, "modernime-candidate-theme-grid");
         setTarget(candidateThemeGrid, "candidate-theme");
-        gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(candidateThemeGrid), GTK_SELECTION_NONE);
-        gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(candidateThemeGrid), TRUE);
-        gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(candidateThemeGrid), 2);
-        gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(candidateThemeGrid), 4);
-        gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(candidateThemeGrid), 8);
-        gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(candidateThemeGrid), 8);
+        gtk_grid_set_column_homogeneous(GTK_GRID(candidateThemeGrid), TRUE);
+        gtk_grid_set_column_spacing(GTK_GRID(candidateThemeGrid), 8);
+        gtk_grid_set_row_spacing(GTK_GRID(candidateThemeGrid), 8);
         setAccessibleWidgetText(candidateThemeGrid, "候选栏配色", "点击色卡直接切换候选栏配色，立即预览");
-
         for (std::size_t i = 0; i < core::kCandidateThemes.size(); ++i) {
             const auto &option = core::kCandidateThemes[i];
-            auto *tile = gtk_radio_button_new_from_widget(
-                i ? GTK_RADIO_BUTTON(candidateThemeTiles[0]) : nullptr);
+            auto *tile = gtk_radio_button_new_from_widget(i ? GTK_RADIO_BUTTON(candidateThemeTiles[0]) : nullptr);
             candidateThemeTiles[i] = tile;
             gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(tile), FALSE);
+            gtk_widget_set_hexpand(tile, TRUE);
             addStyleClass(tile, "modernime-theme-tile");
+            bindThemeKey(tile, option.key);
             setTarget(tile, "candidate-theme-" + std::string(option.key));
             setAccessibleWidgetText(tile, option.label, "切换候选栏配色为" + std::string(option.label));
-
-            auto *content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+            // Compact internal gutters let all four cards retain their icon,
+            // full two-character name and mark in the minimum-width window.
+            auto *content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
             gtk_box_pack_start(GTK_BOX(content), createThemeSwatchPreview(option.value), FALSE, FALSE, 0);
-            auto *text = gtk_label_new(std::string(option.label).c_str());
-            gtk_label_set_xalign(GTK_LABEL(text), 0.0F);
-            gtk_box_pack_start(GTK_BOX(content), text, TRUE, TRUE, 0);
+            auto *label = gtk_label_new(std::string(option.label).c_str());
+            gtk_label_set_xalign(GTK_LABEL(label), 0.0F);
+            gtk_box_pack_start(GTK_BOX(content), label, TRUE, TRUE, 0);
+            auto *check = gtk_label_new("✓");
+            addStyleClass(check, "modernime-candidate-theme-check");
+            bindThemeCheck(tile, check);
+            gtk_box_pack_end(GTK_BOX(content), check, FALSE, FALSE, 0);
             gtk_container_add(GTK_CONTAINER(tile), content);
-
-            g_object_set_data(G_OBJECT(tile), "modernime-theme-index", GINT_TO_POINTER(static_cast<int>(i)));
             g_signal_connect(tile, "toggled", G_CALLBACK(+[](GtkToggleButton *button, gpointer data) {
                 auto *self = static_cast<Impl *>(data);
                 if (self == nullptr || self->refreshing || !gtk_toggle_button_get_active(button)) return;
-                const int idx = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "modernime-theme-index"));
-                if (idx < 0 || static_cast<std::size_t>(idx) >= core::kCandidateThemes.size()) return;
+                const auto key = themeKey(GTK_WIDGET(button));
+                const auto selected = std::find_if(core::kCandidateThemes.begin(), core::kCandidateThemes.end(),
+                    [&](const auto &choice) { return choice.key == key; });
+                if (selected == core::kCandidateThemes.end()) return;
                 auto settings = self->model.settings();
-                const auto chosen = core::kCandidateThemes[static_cast<std::size_t>(idx)].value;
-                settings.candidateTheme = chosen;
-                if (settings.syncCandidateTheme &&
-                    chosen != matchedCandidateThemeForClient(settings.clientTheme)) {
-                    settings.syncCandidateTheme = false;
-                }
+                settings.candidateTheme = selected->value;
+                settings.syncCandidateTheme = false;
                 self->model.setSettings(std::move(settings));
-                self->refreshing = true;
-                gtk_switch_set_active(GTK_SWITCH(self->syncCandidateTheme), self->model.settings().syncCandidateTheme);
-                self->refreshing = false;
-                self->updatePreview();
+                self->refresh();
                 if (self->changed) self->changed();
             }), this);
-
-            auto *child = gtk_flow_box_child_new();
-            gtk_widget_set_can_focus(child, FALSE);
-            gtk_container_add(GTK_CONTAINER(child), tile);
-            gtk_container_add(GTK_CONTAINER(candidateThemeGrid), child);
+            gtk_grid_attach(GTK_GRID(candidateThemeGrid), tile, static_cast<int>(i % 4), static_cast<int>(i / 4), 1, 1);
         }
-        gtk_box_pack_start(GTK_BOX(paletteBox), candidateThemeGrid, FALSE, FALSE, 0);
-        gtk_box_pack_start(GTK_BOX(appearanceActions), paletteBox, FALSE, FALSE, 0);
+        gtk_container_add(GTK_CONTAINER(candidateThemeRevealer), candidateThemeGrid);
+        gtk_box_pack_start(GTK_BOX(appearanceActions), candidateThemeRevealer, FALSE, FALSE, 0);
     }
 
     void buildTypographyCard() {
-        auto *card = createSectionCard("", "");
-        gtk_box_pack_start(GTK_BOX(page), card, FALSE, FALSE, 0);
+        auto *card = appendGroup(page, "候选栏");
 
         candidatePageSize = createSettingsChoice();
         for (int value = core::kMinimumCandidatePageSize;
@@ -623,13 +795,13 @@ private:
         }
         setTarget(candidatePageSize, "candidate-page-size");
         candidatePageSizeFallback = createSettingRow(
-            "候选栏长度", "按单字容量设置每页显示词数，长词组自动分页。", candidatePageSize);
-        gtk_box_pack_start(GTK_BOX(card), candidatePageSizeFallback, FALSE, FALSE, 0);
+            "每页候选数", "长词较多时自动分页，例如 9 个单字或 5 个长词。", candidatePageSize);
 
         auto *fontControl = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         candidateFontFamily = createCandidateFontButton();
         setTarget(candidateFontFamily, "candidate-font-family");
         setAccessibleWidgetText(candidateFontFamily, "候选字体", "选择系统中已安装的字体");
+        gtk_widget_set_size_request(candidateFontFamily, 168, -1);
         gtk_box_pack_start(GTK_BOX(fontControl), candidateFontFamily, FALSE, FALSE, 0);
         candidateFontSize = gtk_spin_button_new_with_range(
             core::kMinimumCandidateFontSize, core::kMaximumCandidateFontSize, 1.0);
@@ -642,8 +814,7 @@ private:
         addStyleClass(unit, "modernime-description");
         gtk_box_pack_start(GTK_BOX(fontControl), unit, FALSE, FALSE, 0);
         candidateFontSizeFallback = createSettingRow(
-            "候选字体与字号", "", fontControl);
-        gtk_box_pack_start(GTK_BOX(card), candidateFontSizeFallback, FALSE, FALSE, 0);
+            "字体与字号", "", fontControl);
 
         auto *shapeSelector = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
         addStyleClass(shapeSelector, "modernime-style-selector");
@@ -664,7 +835,7 @@ private:
                 if (gtk_toggle_button_get_active(control)) onSpinChanged(GTK_WIDGET(control), data);
             }), this);
         }
-        candidateShapeFallback = createSettingRow("候选轮廓", "", shapeSelector);
+        candidateShapeFallback = createSettingRow("轮廓", "", shapeSelector);
         gtk_box_pack_start(GTK_BOX(card), candidateShapeFallback, FALSE, FALSE, 0);
 
         auto *selector = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
@@ -686,7 +857,7 @@ private:
                 if (gtk_toggle_button_get_active(control)) onSpinChanged(GTK_WIDGET(control), data);
             }), this);
         }
-        gtk_box_pack_start(GTK_BOX(card), createSettingRow("候选风格", "", selector), FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(card), createSettingRow("质感", "简约用浅色衬底标出首选，标准用实色，质感加入柔光。", selector), FALSE, FALSE, 0);
 
         auto *spacingSelector = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
         addStyleClass(spacingSelector, "modernime-style-selector");
@@ -707,8 +878,11 @@ private:
                 if (gtk_toggle_button_get_active(control)) onSpinChanged(GTK_WIDGET(control), data);
             }), this);
         }
-        candidateSpacingFallback = createSettingRow("候选间距", "", spacingSelector);
+        candidateSpacingFallback = createSettingRow("间距", "", spacingSelector);
         gtk_box_pack_start(GTK_BOX(card), candidateSpacingFallback, FALSE, FALSE, 0);
+        auto *textCard = appendGroup(page, "文字");
+        gtk_box_pack_start(GTK_BOX(textCard), candidateFontSizeFallback, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(textCard), candidatePageSizeFallback, FALSE, FALSE, 0);
 
         g_signal_connect(candidatePageSize, "changed", G_CALLBACK(onSpinChanged), this);
         g_signal_connect(candidateFontSize, "value-changed", G_CALLBACK(onSpinChanged), this);
@@ -803,9 +977,15 @@ private:
         }
         updatePreviewViewport();
         static constexpr std::array compositions{
-            "ni<b>|</b>", "nihao<b>|</b>", "nihao<b>|</b>",
+            "ni<b>|</b>", "ni'hao<b>|</b>", "ni'hao<b>|</b>",
             "zhonghuarenmin<b>|</b>", "hello<b>|</b>", "kazhu<b>|</b>"};
         gtk_label_set_markup(GTK_LABEL(compositionLabel), compositions[std::clamp(example, 0, 5)]);
+        auto *fontAttrs = pango_attr_list_new();
+        pango_attr_list_insert(fontAttrs, pango_attr_family_new(settings.candidateFontFamily.c_str()));
+        pango_attr_list_insert(fontAttrs, pango_attr_size_new_absolute(17 * PANGO_SCALE));
+        gtk_label_set_attributes(GTK_LABEL(compositionLabel), fontAttrs);
+        gtk_label_set_attributes(GTK_LABEL(letterOpening), fontAttrs);
+        pango_attr_list_unref(fontAttrs);
         std::string accessibleCandidates;
         for (const auto &candidate : previewLayout.candidates) {
             if (!accessibleCandidates.empty()) accessibleCandidates += " · ";
@@ -959,7 +1139,7 @@ private:
 
     core::ModernIMESettings controlSettings() const {
         auto settings = model.settings();
-        settings.syncCandidateTheme = gtk_switch_get_active(GTK_SWITCH(syncCandidateTheme));
+        settings.syncCandidateTheme = !gtk_switch_get_active(GTK_SWITCH(syncCandidateTheme));
         const int pageSizeIndex = settingsChoiceActive(candidatePageSize);
         if (pageSizeIndex >= 0) {
             settings.candidatePageSize = pageSizeIndex + core::kMinimumCandidatePageSize;
@@ -969,9 +1149,14 @@ private:
             if (const auto *family = pango_font_description_get_family(font)) settings.candidateFontFamily = family;
             pango_font_description_free(font);
         }
-        for (std::size_t i = 0; i < core::kCandidateThemes.size(); ++i) {
-            if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(candidateThemeTiles[i]))) {
-                settings.candidateTheme = core::kCandidateThemes[i].value;
+        if (settings.syncCandidateTheme) {
+            settings.candidateTheme = matchedCandidateThemeForClient(settings.clientTheme);
+        } else {
+            for (auto *tile : candidateThemeTiles) {
+                if (!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(tile))) continue;
+                const auto choice = std::find_if(core::kCandidateThemes.begin(), core::kCandidateThemes.end(),
+                    [&](const auto &option) { return option.key == themeKey(tile); });
+                if (choice != core::kCandidateThemes.end()) settings.candidateTheme = choice->value;
                 break;
             }
         }
@@ -1019,6 +1204,7 @@ private:
     GtkWidget *sandboxPopover = nullptr;
     GtkWidget *sandboxEntry = nullptr;
     GtkWidget *clientTheme = nullptr;
+    std::array<GtkWidget *, core::kClientThemes.size()> clientThemeTiles{};
     GtkWidget *syncCandidateTheme = nullptr;
     GtkWidget *previewCard = nullptr;
     GtkWidget *previewStage = nullptr;
@@ -1027,6 +1213,7 @@ private:
     GtkWidget *previewExample = nullptr;
     std::array<GtkWidget *, 3> previewBackdropButtons{};
     GtkWidget *compositionLabel = nullptr;
+    GtkWidget *letterOpening = nullptr;
     GtkWidget *nativePanelSettings = nullptr;
     ui::CandidateBarMetrics metrics;
     ui::CandidateBarLayout previewLayout;
@@ -1053,6 +1240,7 @@ private:
     GtkWidget *candidateFontSizeFallback = nullptr;
     GtkWidget *candidateFontFamily = nullptr;
     GtkWidget *candidateThemeGrid = nullptr;
+    GtkWidget *candidateThemeRevealer = nullptr;
     std::array<GtkWidget *, core::kCandidateThemes.size()> candidateThemeTiles{};
     std::array<GtkWidget *, core::kCandidateShapes.size()> candidateShapes{};
     GtkWidget *candidateShapeFallback = nullptr;

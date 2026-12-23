@@ -171,9 +171,35 @@ esac
         gtk_window_present(GTK_WINDOW(window));
         gtk_widget_grab_focus(button);
         assert(waitUntil([button] { return gtk_widget_has_focus(button); }));
+        // The whole disclosure remains clickable, but both the label and
+        // arrow must breathe inside the full-width row (including when expanded).
+        const auto checkDisclosureInsets = [&](std::string_view target) {
+            auto *toggle = findTarget(page.widget(), target);
+            assert(toggle && GTK_IS_TOGGLE_BUTTON(toggle));
+            auto *header = gtk_bin_get_child(GTK_BIN(toggle));
+            assert(header && GTK_IS_BOX(header));
+            auto *children = gtk_container_get_children(GTK_CONTAINER(header));
+            assert(g_list_length(children) == 2);
+            auto *label = GTK_WIDGET(children->data);
+            auto *arrow = GTK_WIDGET(children->next->data);
+            int left = 0, arrowX = 0, y = 0;
+            assert(gtk_widget_translate_coordinates(label, toggle, 0, 0, &left, &y));
+            assert(gtk_widget_translate_coordinates(arrow, toggle, 0, 0, &arrowX, &y));
+            const auto right = gtk_widget_get_allocated_width(toggle) - arrowX -
+                gtk_widget_get_allocated_width(arrow);
+            std::cout << "Disclosure " << target << " inset " << left << "/" << right << '\n';
+            check(left >= 16 && right >= 16, "update disclosure label and arrow need 16px horizontal inset");
+            g_list_free(children);
+        };
+        for (const auto target : {"updates-version-details", "updates-release-details", "updates-upgrade-details"})
+            checkDisclosureInsets(target);
         const auto message = [status] { return std::string(gtk_label_get_text(GTK_LABEL(status))); };
         const auto nextStep = [hint] { return std::string(gtk_label_get_text(GTK_LABEL(hint))); };
-        const auto detailsMessage = [&page] { return visibleDetailsMessage(page.widget()); };
+        const auto detailsMessage = [&page, &checkDisclosureInsets] {
+            auto details = visibleDetailsMessage(page.widget());
+            checkDisclosureInsets("updates-version-details");
+            return details;
+        };
         const auto query = [&] {
             page.refresh();
             assert(!gtk_widget_get_sensitive(button));

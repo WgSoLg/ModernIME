@@ -28,29 +28,23 @@ struct ClientPalette {
 };
 const ClientPalette &clientPalette(std::string_view key) {
     static constexpr ClientPalette palettes[]{
-        {"pure", "#f0f4f9", "#ffffff", "#ffffff", "#eaf0f7", "#ffffff",
-         "#161c26", "#5f6d82", "#d9e2ee", "#c5d1e2", "#1668e3", "#ffffff",
-         "#161c26", "#5f6d82", "#f1f5fa", "#e8f1ff", "#1258c7", "#c4dcff", false},
-        {"jade", "#f4f6f5", "#ffffff", "#142921", "#ebf0ed", "#ffffff",
-         "#10211a", "#556d62", "#d8e2dd", "#c0d1c9", "#157355", "#ffffff",
-         "#eaf4ef", "#96b8aa", "#1d382e", "#204538", "#6ee7c8", "#2f614f", false},
-        {"paper", "#f2ece0", "#fbf8f1", "#e9e0cf", "#ede5d5", "#fbf8f1",
-         "#231b14", "#746656", "#dfd3be", "#cbbba0", "#8c4a2b", "#ffffff",
-         "#261e17", "#796a59", "#dfd4c0", "#fbf8f1", "#854325", "#d6c5ae", false},
-        {"obsidian", "#0b0c0f", "#16181f", "#121419", "#1e212b", "#1f222c",
-         "#f3f4f6", "#8c93a4", "#252935", "#383e4f", "#2f6feb", "#ffffff",
-         "#e6e8ee", "#7e8494", "#1b1e26", "#1e2430", "#88b8ff", "#2f4060", true},
-        {"dusk", "#13111c", "#1f1b2e", "#1a1626", "#272238", "#28233a",
-         "#f4f0fc", "#9f95bc", "#322b48", "#483f66", "#6d4fd6", "#ffffff",
-         "#ede8fa", "#9388b0", "#241f35", "#2b2342", "#c4b0ff", "#4d3e7a", true},
-        {"contrast", "#000000", "#121212", "#0a0a0a", "#141414", "#161616",
-         "#ffffff", "#e3ebf2", "#a3b1be", "#d0dbe5", "#ffe066", "#000000",
-         "#ffffff", "#e3ebf2", "#1a1a1a", "#252525", "#ffe066", "#ffe066", true},
+        {"pure", "#f6f7f9", "#ffffff", "#eef0f3", "#f0f2f5", "#ffffff",
+         "#1c2026", "#5b636e", "#e3e6ea", "#cdd2d9", "#2f4a73", "#ffffff",
+         "#1c2026", "#5b636e", "#ffffff", "#e6ebf2", "#27416a", "#c8d3e3", false},
+        {"paper", "#f2f0e5", "#fffcf0", "#eae7da", "#f2f0e5", "#fffcf0",
+         "#100f0f", "#64625d", "#e6e4d9", "#cecdc3", "#343331", "#fffcf0",
+         "#100f0f", "#64625d", "#fffcf0", "#e3e0d3", "#100f0f", "#cecdc3", false},
+        {"jade", "#eef2ef", "#fafcfb", "#e5ebe7", "#e9efeb", "#fafcfb",
+         "#14211b", "#4f6359", "#d7e1db", "#bccbc3", "#1e6b53", "#ffffff",
+         "#14211b", "#4f6359", "#fafcfb", "#dcebe3", "#175841", "#b4d0c2", false},
+        {"obsidian", "#18191c", "#202125", "#141517", "#26282c", "#2a2c31",
+         "#ecebe7", "#a09e98", "#2f3136", "#44474e", "#a9c6e6", "#10161d",
+         "#ecebe7", "#a09e98", "#26282c", "#252b34", "#bcd5f0", "#3a4a60", true},
     };
     if (key == "blue") return palettes[0];
-    if (key == "amber" || key == "rose") return palettes[2];
+    if (key == "amber" || key == "rose") return palettes[1];
     if (key == "night") return palettes[3];
-    if (key == "lavender") return palettes[4];
+    if (key == "dusk" || key == "lavender" || key == "contrast") return palettes[3];
     for (const auto &palette : palettes) if (palette.key == key) return palette;
     return palettes[0];
 }
@@ -832,6 +826,7 @@ std::string_view settingsStyles() {
         @define-color modernime_disabled_fg #748195;
         @define-color modernime_nav_border_color alpha(@theme_selected_bg_color, 0.28);
         @define-color modernime_nav_marker_color transparent;
+        @define-color modernime_focus_ring #3d6bb3;
         @define-color modernime_focus_hint_fill alpha(@theme_selected_bg_color, 0.08);
         @define-color modernime_focus_hint_border alpha(@theme_selected_bg_color, 0.55);
         .modernime-settings {
@@ -842,18 +837,24 @@ std::string_view settingsStyles() {
         }
 
         .modernime-sidebar {
-            border: 1px solid @modernime_sidebar_border;
-            border-radius: 14px;
-            margin: 12px 0 12px 12px;
+            border: none;
+            border-right: 1px solid @modernime_sidebar_border;
+            border-radius: 0;
+            margin: 0;
             background-color: @modernime_sidebar_color;
             color: @modernime_sidebar_ink;
-            box-shadow: 0 1px 3px alpha(@modernime_shadow, 0.05);
-            padding: 14px 8px 12px;
+            box-shadow: none;
+            padding: 18px 12px 16px;
         }
 
         .modernime-sidebar viewport {
             background-color: transparent;
             border: none;
+        }
+
+        .modernime-nav-separator {
+            background-color: @modernime_sidebar_border;
+            min-height: 1px;
         }
 
         .modernime-sidebar-group {
@@ -870,12 +871,13 @@ std::string_view settingsStyles() {
             border-radius: 8px;
             background-image: none;
             background-color: @modernime_sidebar_search_bg;
-            border: 1px solid transparent;
+            border: 1px solid @modernime_sidebar_border;
             box-shadow: none;
             color: @modernime_sidebar_ink;
             caret-color: @modernime_sidebar_ink;
             padding: 5px 10px;
-            margin-bottom: 6px;
+            min-height: 20px;
+            margin-bottom: 0;
             font-size: 13px;
         }
         .modernime-settings entry.modernime-search-box placeholder {
@@ -912,12 +914,12 @@ std::string_view settingsStyles() {
         }
 
         .modernime-nav-button {
-            border-radius: 9px;
+            border-radius: 8px;
             background-image: none;
             background-color: transparent;
             box-shadow: none;
             padding: 7px 10px;
-            margin: 1px 0;
+            margin: 2px 0;
             min-height: 22px;
             border: 1px solid transparent;
             color: @modernime_sidebar_ink;
@@ -925,7 +927,7 @@ std::string_view settingsStyles() {
         }
 
         .modernime-settings .modernime-nav-button:hover {
-            background-color: alpha(@modernime_sidebar_ink, 0.06);
+            background-color: alpha(@modernime_sidebar_ink, 0.05);
             border-color: transparent;
             box-shadow: none;
         }
@@ -998,7 +1000,7 @@ std::string_view settingsStyles() {
             border: none;
         }
 
-        .modernime-page-title { font-size: 20px; font-weight: 500; color: @theme_fg_color; }
+        .modernime-page-title { font-size: 22px; font-weight: 600; color: @theme_fg_color; }
 
         .modernime-page-subtitle {
             font-size: 13px;
@@ -1034,7 +1036,7 @@ std::string_view settingsStyles() {
         .modernime-settings .modernime-dictionary-switcher button:checked {
             background-color: @theme_base_color;
             border-color: @modernime_control_border;
-            color: @theme_fg_color;
+            color: @modernime_nav_fg_color;
             font-weight: 600;
             box-shadow: none;
         }
@@ -1049,14 +1051,17 @@ std::string_view settingsStyles() {
             background-color: @modernime_inset_color;
             border: 1px solid @borders;
             border-radius: 8px;
-            padding: 3px;
+            padding: 2px;
         }
         .modernime-settings .modernime-style-option {
             background-color: transparent;
             border-color: transparent;
             border-radius: 6px;
             min-width: 38px;
-            padding: 6px 12px;
+            min-height: 20px;
+            padding: 3px 13px;
+            font-size: 13px;
+            color: @insensitive_fg_color;
         }
         .modernime-settings .modernime-style-option:checked {
             background-color: @modernime_control_surface;
@@ -1159,12 +1164,11 @@ std::string_view settingsStyles() {
         .modernime-release-notes-scroll viewport { background-color: transparent; }
         .modernime-release-notes-scroll undershoot { background: none; box-shadow: none; }
         .modernime-release-notes-body { padding: 0; }
-        .modernime-update-summary { padding: 20px 22px; }
+        .modernime-section.modernime-update-summary { padding: 20px 22px; }
         .modernime-update-progress trough { min-height: 6px; border-radius: 6px; background: @modernime_accent_surface; border: none; }
         .modernime-update-progress progress { min-height: 6px; border-radius: 6px; background: @theme_selected_bg_color; border: none; }
-        .modernime-current-version { font-size: 26px; font-weight: 600; }
         .modernime-update-status { font-size: 13px; color: @insensitive_fg_color; }
-        .modernime-diagnostics-card { padding: 18px 22px; }
+        .modernime-section.modernime-diagnostics-card { padding: 18px 22px; }
         .modernime-diagnostics-card .modernime-setting-row { padding: 16px 0; }
         .modernime-diagnostics-card .modernime-setting-title { font-size: 14px; }
         .modernime-runtime-summary {
@@ -1186,11 +1190,11 @@ std::string_view settingsStyles() {
         .modernime-diagnostics-card button { padding: 7px 13px; }
 
         .modernime-section {
-            border: 1px solid alpha(@borders, 0.55);
+            border: 1px solid @borders;
             border-radius: 12px;
             background-color: @theme_base_color;
-            box-shadow: 0 1px 3px alpha(@modernime_shadow, 0.05);
-            padding: 4px 20px;
+            box-shadow: none;
+            padding: 0;
             margin-bottom: 0;
         }
         .modernime-section.modernime-content-card {
@@ -1216,10 +1220,10 @@ std::string_view settingsStyles() {
             color: @insensitive_fg_color;
         }
         .modernime-group-label {
-            font-size: 12.5px;
+            font-size: 13px;
             font-weight: 500;
             color: @insensitive_fg_color;
-            margin: 2px 0 -8px 4px;
+            margin: 10px 0 -8px 4px;
         }
         .modernime-alert-bar {
             background-color: alpha(@warning_color, 0.08);
@@ -1229,8 +1233,9 @@ std::string_view settingsStyles() {
         }
 
         .modernime-setting-row {
-            padding: 13px 0;
-            border-bottom: 1px solid alpha(@borders, 0.38);
+            min-height: 32px;
+            padding: 10px 16px;
+            border-bottom: 1px solid @borders;
         }
 
         .modernime-setting-row:last-child {
@@ -1244,9 +1249,9 @@ std::string_view settingsStyles() {
         }
 
         .modernime-setting-desc {
-            font-size: 12px;
+            font-size: 12.5px;
             color: @insensitive_fg_color;
-            margin-top: 2px;
+            margin-top: 3px;
         }
 
         /* Overview workbench & onboarding */
@@ -1256,8 +1261,12 @@ std::string_view settingsStyles() {
             border-radius: 999px;
             background-color: @success_color;
         }
-        .modernime-status-dot.warning { background-color: @warning_color; }
-        .modernime-status-dot.error { background-color: @error_color; }
+        .modernime-status-dot.warning,
+        .modernime-runtime-summary.warning .modernime-status-dot { background-color: @warning_color; }
+        .modernime-status-dot.error,
+        .modernime-runtime-summary.error .modernime-status-dot { background-color: @error_color; }
+        .modernime-runtime-summary .modernime-status-dot { background-color: @insensitive_fg_color; }
+        .modernime-runtime-summary.success .modernime-status-dot { background-color: @success_color; }
         .modernime-overview-hero {
             padding: 12px 16px;
         }
@@ -1290,7 +1299,7 @@ std::string_view settingsStyles() {
         .modernime-overview-tile-title { font-size: 13px; color: @insensitive_fg_color; }
         .modernime-onboarding-card {
             border: 1px solid @modernime_nav_border_color;
-            border-radius: 10px;
+            border-radius: 12px;
             background-color: @theme_base_color;
             padding: 16px 18px;
         }
@@ -1316,6 +1325,10 @@ std::string_view settingsStyles() {
             min-width: 0;
             box-shadow: none;
         }
+        .modernime-settings .modernime-candidate-theme-grid button.modernime-theme-tile {
+            padding-left: 4px;
+            padding-right: 4px;
+        }
         .modernime-settings button.modernime-theme-tile:hover {
             background-color: @modernime_hover_color;
             border-color: @modernime_control_border;
@@ -1335,8 +1348,8 @@ std::string_view settingsStyles() {
             background-color: @theme_base_color;
             border: 1px solid @modernime_control_border;
             border-radius: 999px;
-            padding: 7px 14px;
-            box-shadow: 0 6px 20px alpha(@modernime_shadow, 0.14);
+            padding: 7px 16px;
+            box-shadow: 0 8px 24px alpha(@modernime_shadow, 0.16);
         }
         .modernime-toast.error {
             border-color: alpha(@error_color, 0.55);
@@ -1426,8 +1439,8 @@ std::string_view settingsStyles() {
             color: @theme_selected_bg_color;
         }
         .modernime-status-banner.error {
-            background-color: alpha(@error_color, 0.10);
-            border-color: alpha(@error_color, 0.3);
+            background-color: transparent;
+            border-color: alpha(@error_color, 0.45);
         }
         .modernime-status-banner.error label {
             color: @error_color;
@@ -1509,10 +1522,11 @@ std::string_view settingsStyles() {
 
         .modernime-focus-fallback {
             border-radius: 8px;
-            box-shadow: inset 0 0 0 2px @theme_selected_bg_color;
+            outline: 2px solid @modernime_focus_ring;
+            outline-offset: 2px;
         }
         .modernime-settings:not(.modernime-keyboard-focus) .modernime-focus-fallback {
-            box-shadow: none;
+            outline-width: 0;
         }
 
         entry.error,
@@ -1541,6 +1555,7 @@ std::string_view settingsStyles() {
         .modernime-clipboard-list row:last-child { border-bottom: none; }
         .modernime-clipboard-list row:selected { background-color: transparent; }
         .modernime-clipboard-card {
+            min-height: 44px;
             border: 1px solid transparent;
             border-radius: 8px;
             background-color: transparent;
@@ -1570,6 +1585,14 @@ std::string_view settingsStyles() {
         }
         .modernime-card-meta { font-size: 11px; color: @insensitive_fg_color; }
         .modernime-card-preview { font-size: 14px; color: @theme_fg_color; }
+        .modernime-settings .modernime-clipboard-list row:selected .modernime-card-preview,
+        .modernime-settings .modernime-clipboard-list row:selected .modernime-card-code,
+        .modernime-settings .modernime-clipboard-list row:selected .modernime-card-url {
+            color: @modernime_nav_fg_color;
+        }
+        .modernime-settings .modernime-clipboard-list .modernime-card-favorite {
+            color: @theme_selected_bg_color;
+        }
         .modernime-card-expanded-box {
             border-radius: 6px;
             border: 1px solid @borders;
@@ -1612,10 +1635,10 @@ std::string_view settingsStyles() {
             font-size: 13px;
             font-weight: 600;
             padding: 7px 13px;
-            min-width: 140px;
-            border-radius: 8px;
-            border: 1px solid @borders;
-            background-color: @modernime_control_surface;
+            min-width: 124px;
+            border-radius: 6px;
+            border: 1px solid @modernime_control_border;
+            background-color: @modernime_inset_color;
             color: @theme_fg_color;
             transition: background-color 100ms ease, border-color 100ms ease;
         }
@@ -1629,11 +1652,11 @@ std::string_view settingsStyles() {
             border-color: @theme_selected_bg_color;
             background-color: @modernime_accent_surface;
             color: @modernime_nav_fg_color;
-            box-shadow: inset 0 0 0 1px @theme_selected_bg_color;
+            box-shadow: none;
         }
 
         /* The production candidate renderer is the focal surface of this workspace. */
-        .modernime-preview-card { border: 1px solid alpha(@borders, 0.55); border-radius: 12px; background-color: @theme_base_color; box-shadow: 0 1px 3px alpha(@modernime_shadow, 0.05); padding: 16px 20px; margin-bottom: 0; }
+        .modernime-preview-card { border: 1px solid alpha(@borders, 0.55); border-radius: 12px; background-color: @theme_base_color; box-shadow: none; padding: 16px 20px; margin-bottom: 0; }
         .modernime-preview-card scrolledwindow,
         .modernime-preview-card viewport,
         .modernime-preview-card drawingarea {
@@ -1704,8 +1727,8 @@ std::string_view settingsStyles() {
             color: @theme_fg_color;
         }
         .modernime-keyboard-focus .modernime-candidate-controls > header tab:focus {
-            outline: 2px solid @theme_selected_bg_color;
-            outline-offset: -2px;
+            outline: 2px solid @modernime_focus_ring;
+            outline-offset: 2px;
         }
         .modernime-candidate-controls undershoot { background: none; box-shadow: none; }
         .modernime-content-details { background-color: @theme_base_color; border: 1px solid @borders; border-radius: 12px; box-shadow: none; padding: 18px; }
@@ -1743,11 +1766,12 @@ std::string_view settingsStyles() {
             padding: 6px 10px;
         }
         .modernime-keycap {
-            background-color: @modernime_control_surface;
+            background-color: @modernime_inset_color;
             border: 1px solid @modernime_control_border;
-            border-bottom-width: 2px;
-            border-radius: 4px;
-            padding: 1px 6px;
+            border-bottom-width: 1px;
+            border-radius: 6px;
+            min-height: 22px;
+            padding: 0 8px;
             color: @theme_fg_color;
             font-family: monospace;
             font-size: 11px;
@@ -1757,7 +1781,12 @@ std::string_view settingsStyles() {
             color: @insensitive_fg_color;
             font-size: 12px;
         }
-        .modernime-content-list.view { border: none; border-top: 1px solid alpha(@borders, 0.45); background-color: transparent; }
+        .modernime-content-list.view {
+            -GtkTreeView-vertical-separator: 22;
+            border: none;
+            border-top: 1px solid @borders;
+            background-color: transparent;
+        }
         .modernime-content-list.view header button {
             background-color: transparent; background-image: none; border: none; border-bottom: 1px solid alpha(@borders, 0.55);
             border-radius: 0; padding: 8px 12px; font-size: 12px; font-weight: 500; color: @insensitive_fg_color;
@@ -1768,7 +1797,8 @@ std::string_view settingsStyles() {
             background-color: transparent;
             box-shadow: none;
         }
-        .modernime-settings .modernime-content-list.view:selected { background-color: @modernime_accent_surface; color: @modernime_nav_fg_color; }
+        .modernime-settings treeview.modernime-content-list.view:selected { background-color: @modernime_accent_surface; color: @modernime_nav_fg_color; }
+        .modernime-settings treeview.modernime-content-list.view:hover:not(:selected) { background-color: @modernime_hover_color; }
         .modernime-settings button.modernime-change-summary,
         .modernime-settings button.modernime-message-button { border-color: transparent; background-color: transparent; min-width: 0; }
         .modernime-settings button.modernime-draft-badge { color: @warning_color; background-color: alpha(@warning_color, 0.08); min-width: 0; }
@@ -1801,18 +1831,18 @@ std::string_view settingsStyles() {
             margin-top: 4px;
         }
 
-        .modernime-sidebar-footer { font-size: 11.5px; color: @modernime_sidebar_muted; border-top: 1px solid alpha(@modernime_sidebar_ink, 0.15); padding-top: 14px; }
+        .modernime-sidebar-footer { font-size: 12px; color: @modernime_sidebar_muted; padding-top: 8px; }
 
         button {
             border-radius: 8px;
             background-image: none;
             background-color: @modernime_control_surface;
             box-shadow: none;
-            border: 1px solid alpha(@borders, 0.85);
+            border: 1px solid @modernime_control_border;
             color: @theme_fg_color;
-            min-height: 22px;
-            padding: 6px 14px;
-            font-size: 13px;
+            min-height: 20px;
+            padding: 5px 14px;
+            font-size: 13.5px;
             transition: background-color 100ms ease, border-color 100ms ease,
                         color 100ms ease;
         }
@@ -1862,7 +1892,7 @@ std::string_view settingsStyles() {
         }
 
         .modernime-nav-label { font-size: 14px; font-weight: 400; }
-        .modernime-brand { font-size: 17px; font-weight: 600; color: @modernime_sidebar_ink; }
+        .modernime-brand { font-size: 15px; font-weight: 600; color: @modernime_sidebar_ink; }
         .modernime-brand-caption { font-size: 11.5px; color: @insensitive_fg_color; }
         .modernime-settings entry,
         .modernime-settings spinbutton,
@@ -1881,7 +1911,7 @@ std::string_view settingsStyles() {
             min-height: 20px;
             padding: 6px 10px;
             border: 1px solid @modernime_control_border;
-            border-radius: 6px;
+            border-radius: 8px;
             box-shadow: none;
         }
         .modernime-settings entry:disabled,
@@ -1899,7 +1929,7 @@ std::string_view settingsStyles() {
         .modernime-settings entry:focus,
         .modernime-settings spinbutton:focus {
             border-color: @theme_selected_bg_color;
-            box-shadow: inset 0 0 0 1px alpha(@theme_selected_bg_color, 0.15);
+            box-shadow: none;
         }
         .modernime-settings button:hover {
             background-color: @modernime_hover_color;
@@ -1917,10 +1947,8 @@ std::string_view settingsStyles() {
             outline-width: 0;
         }
         .modernime-settings.modernime-keyboard-focus button:focus {
-            outline: 2px solid alpha(@theme_selected_bg_color, 0.6);
-            /* Keep the focus stroke inside the control's paint/allocation box.
-               An outset ring doubles its border and can survive partial redraws. */
-            outline-offset: -2px;
+            outline: 2px solid @modernime_focus_ring;
+            outline-offset: 2px;
         }
         .modernime-settings button.suggested-action:hover {
             background-color: @modernime_accent_hover;
@@ -1933,8 +1961,8 @@ std::string_view settingsStyles() {
         }
         .modernime-settings button.destructive-action {
             color: @error_color;
-            background-color: alpha(@error_color, 0.10);
-            border-color: alpha(@error_color, 0.3);
+            background-color: transparent;
+            border-color: alpha(@error_color, 0.45);
         }
         .modernime-settings button.destructive-action:hover {
             background-color: alpha(@error_color, 0.16);
@@ -1970,9 +1998,9 @@ std::string_view settingsStyles() {
             background-color: @modernime_muted_control;
             border: 1px solid @modernime_muted_control;
             box-shadow: none;
-            border-radius: 12px;
-            min-width: 38px;
-            min-height: 22px;
+            border-radius: 10px;
+            min-width: 36px;
+            min-height: 20px;
             color: transparent;
         }
         .modernime-settings switch:checked {
@@ -1984,10 +2012,10 @@ std::string_view settingsStyles() {
             background-color: @modernime_switch_thumb;
             border: none;
             border-radius: 50%;
-            min-width: 18px;
-            min-height: 18px;
+            min-width: 16px;
+            min-height: 16px;
             margin: 2px;
-            box-shadow: 0 1px 2px alpha(@theme_fg_color, 0.12);
+            box-shadow: none;
         }
         .modernime-settings switch:checked slider { background-color: @theme_selected_fg_color; }
         .modernime-settings switch:disabled {
@@ -1998,11 +2026,9 @@ std::string_view settingsStyles() {
             background-color: @modernime_disabled_fg;
             box-shadow: none;
         }
-        .modernime-settings.modernime-keyboard-focus switch:focus,
-        .modernime-settings.modernime-keyboard-focus checkbutton:focus check,
-        .modernime-settings.modernime-keyboard-focus radiobutton:focus radio {
-            outline: 2px solid @theme_selected_bg_color;
-            outline-offset: -2px;
+        .modernime-settings.modernime-keyboard-focus switch:focus {
+            outline: 2px solid @modernime_focus_ring;
+            outline-offset: 2px;
         }
         .modernime-settings checkbutton check,
         .modernime-settings radiobutton radio {
@@ -2025,8 +2051,8 @@ std::string_view settingsStyles() {
             background-image: none;
             color: @theme_fg_color;
             border: 1px solid @borders;
-            border-radius: 12px;
-            box-shadow: 0 4px 12px alpha(@modernime_shadow, 0.14);
+            border-radius: 10px;
+            box-shadow: 0 8px 24px alpha(@modernime_shadow, 0.16);
         }
         popover label, popover modelbutton, menu menuitem { color: @theme_fg_color; }
         popover modelbutton, menu menuitem {
@@ -2043,8 +2069,8 @@ std::string_view settingsStyles() {
         menu menuitem:hover label { color: @modernime_nav_fg_color; }
         .modernime-keyboard-focus popover button:focus,
         .modernime-keyboard-focus popover modelbutton:focus {
-            outline: 2px solid @theme_selected_bg_color;
-            outline-offset: -2px;
+            outline: 2px solid @modernime_focus_ring;
+            outline-offset: 2px;
         }
         popover button:disabled, popover modelbutton:disabled,
         popover button:disabled label, popover modelbutton:disabled label,
@@ -2066,7 +2092,7 @@ std::string_view settingsStyles() {
             border-color: @theme_selected_bg_color;
             color: @theme_selected_fg_color;
         }
-        .modernime-settings .modernime-choice { min-width: 84px; }
+        .modernime-settings .modernime-choice { min-width: 132px; min-height: 20px; padding: 5px 10px 5px 12px; }
         .modernime-settings .modernime-choice:checked {
             background-color: @modernime_accent_surface;
             border-color: @theme_selected_bg_color;
@@ -2096,20 +2122,21 @@ std::string_view settingsStyles() {
         .modernime-choice image { color: @insensitive_fg_color; }
         .modernime-setting-desc { margin-top: 3px; }
         .modernime-settings spinbutton {
-            min-height: 38px;
+            min-height: 30px;
             padding: 0;
             border: 1px solid @modernime_control_border;
-            border-radius: 6px;
+            border-radius: 8px;
         }
         .modernime-settings spinbutton entry {
-            min-height: 24px;
-            padding: 7px 10px;
+            min-height: 20px;
+            padding: 5px 4px;
             border: none;
-            border-radius: 5px 0 0 5px;
+            border-radius: 7px 0 0 7px;
         }
         .modernime-settings spinbutton button {
-            min-height: 24px;
-            padding: 7px 8px;
+            min-height: 20px;
+            min-width: 20px;
+            padding: 5px 6px;
             border: none;
             border-left: 1px solid @modernime_control_border;
             border-radius: 0;
@@ -2196,7 +2223,7 @@ std::string_view settingsStyles() {
             color: @error_color;
         }
         .modernime-settings .modernime-release-version {
-            font-size: 22px;
+            font-size: 26px;
             font-weight: 600;
             color: @theme_fg_color;
         }
@@ -2328,7 +2355,48 @@ std::string_view settingsStyles() {
         .modernime-settings.modernime-theme-reveal *:focus {
             transition: none;
         }
-    )css";
+        .modernime-settings .modernime-nav-icon { color: @modernime_sidebar_muted; }
+        .modernime-settings .modernime-nav-selected .modernime-nav-icon,
+        .modernime-settings .modernime-nav-selected .modernime-nav-label {
+            color: @modernime_sidebar_selected_fg;
+            font-weight: 500;
+        }
+        .modernime-settings entry:focus,
+        .modernime-settings spinbutton:focus,
+        .modernime-settings combobox:focus,
+        .modernime-settings treeview:focus { outline-width: 0; }
+        .modernime-settings.modernime-keyboard-focus entry:focus,
+        .modernime-settings.modernime-keyboard-focus spinbutton:focus,
+        .modernime-settings.modernime-keyboard-focus combobox:focus,
+        .modernime-settings.modernime-keyboard-focus treeview:focus,
+        .modernime-settings.modernime-keyboard-focus .modernime-focus-fallback:focus,
+        .modernime-settings.modernime-keyboard-focus radiobutton:focus,
+        .modernime-settings.modernime-keyboard-focus checkbutton:focus {
+            outline: 2px solid @modernime_focus_ring;
+            outline-offset: 2px;
+        }
+        .modernime-settings.modernime-keyboard-focus .modernime-candidate-controls > header tab:focus {
+            outline: 2px solid @modernime_focus_ring;
+            outline-offset: 2px;
+        }
+        /* GTK3 only paints CSS outline for widgets that explicitly render their
+           focus primitive. Native entries, switches and spin buttons need a
+           two-layer outer stroke to realize that same 2px ring + 2px gap. */
+        .modernime-settings.modernime-keyboard-focus entry:focus,
+        .modernime-settings.modernime-keyboard-focus switch:focus,
+        .modernime-settings.modernime-keyboard-focus spinbutton:focus {
+            outline-width: 0;
+            box-shadow: 0 0 0 2px @theme_base_color, 0 0 0 4px @modernime_focus_ring;
+        }
+        .modernime-settings.modernime-keyboard-focus entry.modernime-search-box:focus {
+            box-shadow: 0 0 0 2px @modernime_sidebar_color, 0 0 0 4px @modernime_focus_ring;
+        }
+        .modernime-settings.modernime-keyboard-focus spinbutton:focus entry {
+            box-shadow: none;
+        }
+    )css"
+#include "pages/candidates_page_style.inc"
+    ;
 }
 
 std::string_view resolveClientTheme(std::string_view theme) {
@@ -2347,9 +2415,9 @@ void installSettingsStyles() { applySettingsTheme("pure"); }
 std::array<GdkRGBA, 3> settingsThemeColors(std::string_view theme) {
     if (theme == "system") {
         std::array<GdkRGBA, 3> colors{};
-        gdk_rgba_parse(&colors[0], "#f0f4f9");
-        gdk_rgba_parse(&colors[1], "#181b22");
-        gdk_rgba_parse(&colors[2], "#1668e3");
+        gdk_rgba_parse(&colors[0], clientPalette("pure").canvas);
+        gdk_rgba_parse(&colors[1], clientPalette("obsidian").canvas);
+        gdk_rgba_parse(&colors[2], clientPalette("pure").accent);
         return colors;
     }
     const auto &palette = clientPalette(theme);
@@ -2357,6 +2425,15 @@ std::array<GdkRGBA, 3> settingsThemeColors(std::string_view theme) {
     gdk_rgba_parse(&colors[0], palette.sidebar);
     gdk_rgba_parse(&colors[1], palette.canvas);
     gdk_rgba_parse(&colors[2], palette.accent);
+    return colors;
+}
+
+std::array<GdkRGBA, 6> settingsThemeThumbnailColors(std::string_view theme) {
+    const auto &palette = clientPalette(resolveClientTheme(theme));
+    const char *values[]{palette.canvas, palette.surface, palette.sidebar,
+                         palette.ink, palette.accent, palette.sidebarSelectedFg};
+    std::array<GdkRGBA, 6> colors{};
+    for (std::size_t i = 0; i < colors.size(); ++i) gdk_rgba_parse(&colors[i], values[i]);
     return colors;
 }
 
@@ -2417,8 +2494,7 @@ void applySettingsTheme(std::string_view theme) {
     define("modernime_sidebar_ink", palette.sidebarInk);
     define("modernime_sidebar_muted", palette.sidebarMuted);
     define("modernime_sidebar_search_bg", palette.sidebarSearchBg);
-    define("modernime_sidebar_border",
-           resolved == "jade" ? "alpha(#000000, 0.25)" : "alpha(@borders, 0.55)");
+    define("modernime_sidebar_border", "@borders");
     define("modernime_inset_color", palette.inset);
     define("modernime_accent_surface", "mix(@theme_base_color, @theme_selected_bg_color, 0.09)");
     define("modernime_hover_color", "mix(@modernime_control_surface, @theme_selected_bg_color, 0.045)");
@@ -2440,82 +2516,46 @@ void applySettingsTheme(std::string_view theme) {
     define("success_color", "#147452");
     define("warning_color", "#805800");
     define("error_color", "#b83042");
-    if (resolved == "pure") {
-        define("modernime_accent_surface", "#eaf2ff");
-        define("modernime_hover_color", "#f4f8ff");
-        define("modernime_pressed_color", "#dceaff");
-        define("modernime_accent_hover", "#1158c7");
-        define("modernime_accent_pressed", "#0d47a6");
-        define("modernime_muted_control", "#b8c4d6");
-        define("modernime_shadow", "#0f2240");
+    struct DerivedPalette {
+        std::string_view key;
+        const char *accentSurface, *navFg, *hover, *pressed, *accentHover,
+                   *accentPressed, *mutedControl, *shadow, *focusRing,
+                   *success, *warning, *error;
+    };
+    static constexpr DerivedPalette derived[]{
+        {"pure", "#e6ebf2", "#27416a", "#f3f5f8", "#e6ebf2", "#27416a", "#1f3558",
+         "#c3c9d1", "#0f1928", "#3d6bb3", "#1d7a55", "#8a5a00", "#b3261e"},
+        {"paper", "#e3e0d3", "#100f0f", "#f7f4e8", "#e3e0d3", "#1c1b1a", "#100f0f",
+         "#cecdc3", "#281e14", "#af3029", "#66800b", "#8a6800", "#942822"},
+        {"jade", "#dcebe3", "#175841", "#f1f6f3", "#dcebe3", "#175841", "#124634",
+         "#bccbc3", "#0a281c", "#1e6b53", "#1e6b53", "#8a5a00", "#b3261e"},
+        {"obsidian", "#252b34", "#bcd5f0", "#26282c", "#2e3137", "#bcd5f0", "#94b4d8",
+         "#4a4d55", "#000000", "#a9c6e6", "#7fd1ae", "#e8c170", "#ff9a9a"},
+    };
+    for (const auto &entry : derived) {
+        if (entry.key != resolved) continue;
+        define("modernime_accent_surface", entry.accentSurface);
+        define("modernime_nav_fg_color", entry.navFg);
+        define("modernime_hover_color", entry.hover);
+        define("modernime_pressed_color", entry.pressed);
+        define("modernime_accent_hover", entry.accentHover);
+        define("modernime_accent_pressed", entry.accentPressed);
+        define("modernime_muted_control", entry.mutedControl);
+        define("modernime_shadow", entry.shadow);
+        define("modernime_focus_ring", entry.focusRing);
+        define("success_color", entry.success);
+        define("warning_color", entry.warning);
+        define("error_color", entry.error);
+        define("modernime_nav_border_color", palette.sidebarSelectedBorder);
+        break;
     }
     if (palette.dark) {
-        define("modernime_shadow", "#050608");
         define("modernime_switch_thumb", "#ffffff");
         define("modernime_disabled_fg", "mix(@insensitive_fg_color, @theme_base_color, 0.25)");
-        define("modernime_nav_border_color", "alpha(@theme_selected_bg_color, 0.45)");
-        define("success_color", "#6bd3af");
-        define("warning_color", "#efc16b");
-        define("error_color", "#ff9399");
-    }
-    if (resolved == "contrast") {
-        define("modernime_accent_surface", "#252525");
-        define("modernime_hover_color", "#303030");
-        define("modernime_pressed_color", "#3c3c3c");
-        define("modernime_accent_hover", "#ffeb99");
-        define("modernime_accent_pressed", "#e6c84f");
-        define("modernime_nav_fg_color", "@theme_selected_bg_color");
-        define("modernime_nav_border_color", "@theme_selected_bg_color");
-        define("modernime_sidebar_selected_bg", "#252525");
-        define("modernime_sidebar_selected_fg", "@theme_selected_bg_color");
-        define("modernime_sidebar_selected_border", "@theme_selected_bg_color");
-        define("modernime_nav_marker_color", "@theme_selected_bg_color");
-        define("modernime_focus_hint_fill", "transparent");
-        define("modernime_focus_hint_border", "@theme_selected_bg_color");
-        define("modernime_muted_control", "#808080");
-        define("modernime_disabled_fg", "#bdbdbd");
-        define("modernime_switch_thumb", "#ffffff");
-        define("success_color", "#72f0bc");
-        define("warning_color", "#ffe066");
-        define("error_color", "#ff9aab");
         css += R"css(
-            .modernime-settings .modernime-sidebar,
-            .modernime-settings .modernime-section,
-            .modernime-settings .modernime-preview-card,
-            .modernime-settings .modernime-preview-stage,
-            popover, popover.background, menu { box-shadow: none; border-color: @borders; }
-            .modernime-settings.modernime-keyboard-focus button:focus,
-            .modernime-keyboard-focus popover button:focus,
-            .modernime-keyboard-focus popover modelbutton:focus { outline: 2px solid @theme_selected_bg_color; }
-            .modernime-settings entry:focus, .modernime-settings spinbutton:focus {
-                box-shadow: inset 0 0 0 1px @theme_selected_bg_color;
-            }
-            .modernime-settings .modernime-setting-desc, .modernime-settings .modernime-description { opacity: 1; }
-            .modernime-settings .modernime-setting-row { border-bottom-color: @borders; }
-            .modernime-settings .modernime-status-banner,
-            .modernime-settings button.destructive-action,
-            .modernime-settings .modernime-badge-green,
-            .modernime-settings .modernime-badge-amber,
-            .modernime-settings .modernime-badge-red,
-            .modernime-settings .modernime-badge-neutral,
-            .modernime-settings .modernime-diagnostics-value.modernime-badge-green,
-            .modernime-settings .modernime-diagnostics-value.modernime-badge-amber,
-            .modernime-settings .modernime-diagnostics-value.modernime-badge-red,
-            .modernime-settings .modernime-diagnostics-value.modernime-badge-neutral,
-            .modernime-settings .modernime-badge-code,
-            .modernime-settings .modernime-badge-url,
-            .modernime-settings .modernime-badge-text,
-            .modernime-settings .modernime-badge-multiline {
-                background-color: @modernime_inset_color;
-                border-color: currentColor;
-            }
-            .modernime-settings .modernime-status-banner.success { border-color: @success_color; }
-            .modernime-settings .modernime-status-banner.warning { border-color: @warning_color; }
-            .modernime-settings .modernime-status-banner.error { border-color: @error_color; }
-            .modernime-settings button:disabled,
-            .modernime-settings button.suggested-action:disabled {
-                border-color: @borders;
-                background-color: @modernime_inset_color;
+            .modernime-settings entry.modernime-search-box { border-color: transparent; }
+            popover, popover.background, menu, .modernime-toast {
+                box-shadow: 0 8px 24px alpha(@modernime_shadow, 0.45);
             }
         )css";
     }
@@ -2537,10 +2577,10 @@ GtkWidget *createPageShell(std::string_view title, std::string_view subtitle,
         gtk_box_new(GTK_ORIENTATION_VERTICAL, 16));
     auto *page = pageGuard.get();
     addStyleClass(page, "modernime-page");
-    gtk_widget_set_margin_start(page, 32);
-    gtk_widget_set_margin_end(page, 32);
-    gtk_widget_set_margin_top(page, 24);
-    gtk_widget_set_margin_bottom(page, 28);
+    gtk_widget_set_margin_start(page, 40);
+    gtk_widget_set_margin_end(page, 40);
+    gtk_widget_set_margin_top(page, 26);
+    gtk_widget_set_margin_bottom(page, 40);
     setAccessibleWidgetText(page, title, subtitle);
 
     auto *headerBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
@@ -2622,6 +2662,91 @@ GtkWidget *createSectionCard(std::string_view title,
     return cardGuard.release();
 }
 
+namespace {
+
+// A width cap is an allocation concern, not a minimum-size constraint. The
+// page retains its existing 40px left/right margins while the extra width
+// outside a 680px content column remains empty on the right.
+constexpr int kMaxPageWidthWithMargins = 760;
+struct ModernimePageWidthBin { GtkBin parentInstance; };
+struct ModernimePageWidthBinClass { GtkBinClass parentClass; };
+G_DEFINE_TYPE(ModernimePageWidthBin, modernime_page_width_bin, GTK_TYPE_BIN)
+
+GtkWidget *pageWidthChild(GtkWidget *widget) {
+    auto *child = gtk_bin_get_child(GTK_BIN(widget));
+    return child && gtk_widget_get_visible(child) ? child : nullptr;
+}
+
+int cappedPageWidth(GtkWidget *child, int available) {
+    int minimum = 0;
+    gtk_widget_get_preferred_width(child, &minimum, nullptr);
+    // Keep accessibility-sized content usable if its actual minimum exceeds
+    // the normal cap rather than clipping it at an arbitrary width.
+    return std::max(1, std::min(available, std::max(minimum, kMaxPageWidthWithMargins)));
+}
+
+void pageWidthPreferredWidth(GtkWidget *widget, int *minimum, int *natural) {
+    int min = 0, nat = 0;
+    if (auto *child = pageWidthChild(widget))
+        gtk_widget_get_preferred_width(child, &min, &nat);
+    if (minimum) *minimum = min;
+    if (natural) *natural = std::max(min, std::min(nat, kMaxPageWidthWithMargins));
+}
+
+void pageWidthPreferredHeight(GtkWidget *widget, int *minimum, int *natural) {
+    int min = 0, nat = 0;
+    if (auto *child = pageWidthChild(widget))
+        gtk_widget_get_preferred_height(child, &min, &nat);
+    if (minimum) *minimum = min;
+    if (natural) *natural = nat;
+}
+
+void pageWidthHeightForWidth(GtkWidget *widget, int width, int *minimum, int *natural) {
+    int min = 0, nat = 0;
+    if (auto *child = pageWidthChild(widget))
+        gtk_widget_get_preferred_height_for_width(child, cappedPageWidth(child, width), &min, &nat);
+    if (minimum) *minimum = min;
+    if (natural) *natural = nat;
+}
+
+void pageWidthWidthForHeight(GtkWidget *widget, int height, int *minimum, int *natural) {
+    int min = 0, nat = 0;
+    if (auto *child = pageWidthChild(widget))
+        gtk_widget_get_preferred_width_for_height(child, height, &min, &nat);
+    if (minimum) *minimum = min;
+    if (natural) *natural = std::max(min, std::min(nat, kMaxPageWidthWithMargins));
+}
+
+GtkSizeRequestMode pageWidthRequestMode(GtkWidget *widget) {
+    if (auto *child = pageWidthChild(widget)) return gtk_widget_get_request_mode(child);
+    return GTK_SIZE_REQUEST_CONSTANT_SIZE;
+}
+
+void pageWidthAllocate(GtkWidget *widget, GtkAllocation *allocation) {
+    gtk_widget_set_allocation(widget, allocation);
+    if (auto *child = pageWidthChild(widget)) {
+        auto bounded = *allocation;
+        bounded.width = cappedPageWidth(child, allocation->width);
+        gtk_widget_size_allocate(child, &bounded);
+    }
+}
+
+void modernime_page_width_bin_class_init(ModernimePageWidthBinClass *klass) {
+    auto *widgetClass = GTK_WIDGET_CLASS(klass);
+    widgetClass->get_request_mode = pageWidthRequestMode;
+    widgetClass->get_preferred_width = pageWidthPreferredWidth;
+    widgetClass->get_preferred_height = pageWidthPreferredHeight;
+    widgetClass->get_preferred_height_for_width = pageWidthHeightForWidth;
+    widgetClass->get_preferred_width_for_height = pageWidthWidthForHeight;
+    widgetClass->size_allocate = pageWidthAllocate;
+}
+
+void modernime_page_width_bin_init(ModernimePageWidthBin *bin) {
+    gtk_widget_set_has_window(GTK_WIDGET(bin), FALSE);
+}
+
+} // namespace
+
 GtkWidget *createScrollablePage(GtkWidget *page) {
     detail::GtkWidgetGuard pageGuard(page);
     detail::GtkWidgetGuard surfaceGuard(gtk_event_box_new());
@@ -2635,20 +2760,11 @@ GtkWidget *createScrollablePage(GtkWidget *page) {
     gtk_widget_set_vexpand(page, TRUE);
     gtk_widget_set_halign(page, GTK_ALIGN_FILL);
     gtk_widget_set_valign(page, GTK_ALIGN_FILL);
-    gtk_container_add(GTK_CONTAINER(surface), pageGuard.release());
-    g_signal_connect(surface, "size-allocate",
-        G_CALLBACK(+[](GtkWidget *container, GtkAllocation *allocation, gpointer) {
-            auto *child = gtk_bin_get_child(GTK_BIN(container));
-            if (child == nullptr || allocation->width <= 1) return;
-            constexpr int kMaxPageContentWidth = 680;
-            constexpr int kMinPageMargin = 32;
-            const int desiredMargin = std::max(kMinPageMargin, (allocation->width - kMaxPageContentWidth) / 2);
-            if (gtk_widget_get_margin_start(child) != desiredMargin) {
-                gtk_widget_set_margin_start(child, desiredMargin);
-                gtk_widget_set_margin_end(child, desiredMargin);
-            }
-        }),
-        nullptr);
+    auto *widthBin = GTK_WIDGET(g_object_new(modernime_page_width_bin_get_type(), nullptr));
+    gtk_widget_set_hexpand(widthBin, TRUE);
+    gtk_widget_set_vexpand(widthBin, TRUE);
+    gtk_container_add(GTK_CONTAINER(widthBin), pageGuard.release());
+    gtk_container_add(GTK_CONTAINER(surface), widthBin);
     if (g_object_get_data(G_OBJECT(page), "modernime-page-self-scrolling")) {
         return surfaceGuard.release();
     }

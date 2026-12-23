@@ -458,6 +458,10 @@ SettingsLoadResult SettingsStore::load(const std::filesystem::path &path) {
 
         result.contentHash = fnv1a64Hex(buffer);
         result.status = SettingsLoadStatus::Success;
+        // A pre-existing configuration without these keys retains the old
+        // defaults; only a missing file gets the new-install defaults.
+        result.settings.candidateStyle = CandidateStyle::Standard;
+        result.settings.syncCandidateTheme = false;
 
         std::istringstream input(buffer);
         std::string line;
@@ -507,11 +511,8 @@ SettingsLoadResult SettingsStore::load(const std::filesystem::path &path) {
                 } else if (value == "amber" || value == "rose") {
                     result.settings.clientTheme = "paper";
                     parsed = true;
-                } else if (value == "night") {
+                } else if (value == "night" || value == "lavender" || value == "dusk" || value == "contrast") {
                     result.settings.clientTheme = "obsidian";
-                    parsed = true;
-                } else if (value == "lavender") {
-                    result.settings.clientTheme = "dusk";
                     parsed = true;
                 }
             } else if (key == "appearance.sync_candidate_theme") {
@@ -562,8 +563,12 @@ SettingsLoadResult SettingsStore::load(const std::filesystem::path &path) {
                     if (value == "amber" || value == "rose") {
                         result.settings.candidateTheme = CandidateTheme::Paper;
                         parsed = true;
-                    } else if (value == "lavender") {
-                        result.settings.candidateTheme = CandidateTheme::Dusk;
+                    } else if (value == "classic-blue" || value == "blue") {
+                        result.settings.candidateTheme = CandidateTheme::Light;
+                        parsed = true;
+                    } else if (value == "midnight" || value == "dusk" ||
+                               value == "lavender" || value == "night" || value == "high-contrast") {
+                        result.settings.candidateTheme = CandidateTheme::Dark;
                         parsed = true;
                     }
                 }

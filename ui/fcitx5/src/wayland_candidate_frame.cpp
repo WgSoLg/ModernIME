@@ -21,15 +21,16 @@ cairo_status_t appendPNG(void *closure, const unsigned char *data, unsigned int 
 WaylandCandidateFrame paintWaylandCandidatePage(
     std::size_t total, std::size_t cursor, core::CandidatePageMode mode,
     const core::ModernIMESettings &settings, double scale, double viewportWidth,
-    const std::function<core::CandidateItem(std::size_t)> &itemAt) {
+    const std::function<core::CandidateItem(std::size_t)> &itemAt,
+    std::optional<core::CandidateTheme> paintTheme) {
     WaylandCandidateFrame frame;
     if (total == 0) return frame;
     frame.metrics = CandidateBarMetrics::fromSettings(settings);
-    const auto style = RenderStyle::fromSettings(settings);
+    const auto style = RenderStyle::fromSettings(settings, paintTheme.value_or(settings.candidateTheme));
     auto &metrics = frame.metrics;
     if (viewportWidth > 0) {
         metrics.panelWidth = std::min(metrics.panelWidth, std::max(1.0,
-            viewportWidth - metrics.panelX - style.shadowSpread));
+            viewportWidth - metrics.panelX - kCandidateCanvasRightMargin));
     }
     CairoImage measurement(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1),
                            cairo_surface_destroy);
@@ -69,9 +70,9 @@ WaylandCandidateFrame paintWaylandCandidatePage(
     }
     frame.layout = CandidateBarLayout::measure(visible, metrics, textWidth);
     frame.width = static_cast<int>(std::ceil(frame.layout.panel.x +
-        frame.layout.panel.width + style.shadowSpread));
+        frame.layout.panel.width + kCandidateCanvasRightMargin));
     frame.height = static_cast<int>(std::ceil(frame.layout.panel.y +
-        frame.layout.panel.height + style.shadowSpread + style.shadowOffsetY));
+        frame.layout.panel.height + kCandidateCanvasBottomMargin));
     scale = std::clamp(scale, 1.0, 4.0);
     CairoImage image(cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
         static_cast<int>(std::ceil(frame.width * scale)),

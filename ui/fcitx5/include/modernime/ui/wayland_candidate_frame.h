@@ -3,6 +3,7 @@
 #include "modernime/ui/candidate_bar_layout.h"
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace modernime::ui {
@@ -21,6 +22,7 @@ struct WaylandCandidateFrame {
 WaylandCandidateFrame paintWaylandCandidatePage(
     std::size_t total, std::size_t cursor, core::CandidatePageMode mode,
     const core::ModernIMESettings &settings, double scale, double viewportWidth,
-    const std::function<core::CandidateItem(std::size_t)> &itemAt);
+    const std::function<core::CandidateItem(std::size_t)> &itemAt,
+    std::optional<core::CandidateTheme> paintTheme = std::nullopt);
 
 } // namespace modernime::ui

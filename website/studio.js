@@ -3,15 +3,10 @@
 (() => {
   // Palette values mirror RenderStyle::fromSettings in the native client.
   const palettes = {
-    lavender: { name: '雾紫', panel: '#f7f3ff', ink: '#33284b', accent: '#7052ad', selectedInk: '#ffffff', muted: '#706080', border: '#d9ccec', canvas: '#eee9f6', paper: '#fdfbff' },
-    jade: { name: '青竹绿', panel: '#f2faf6', ink: '#163c31', accent: '#087f63', selectedInk: '#ffffff', muted: '#527469', border: '#c2ddcf', canvas: '#e8f2ed', paper: '#fbfefa' },
-    rose: { name: '玫瑰粉', panel: '#fff4f7', ink: '#452634', accent: '#a83d63', selectedInk: '#ffffff', muted: '#81586b', border: '#e7c4d0', canvas: '#f6e9ef', paper: '#fffbfd' },
-    amber: { name: '暖砂橙', panel: '#fff8ed', ink: '#3c2b1b', accent: '#a65f16', selectedInk: '#ffffff', muted: '#7c654d', border: '#e4cdaa', canvas: '#f6eddf', paper: '#fffdf8' },
-    'classic-blue': { name: '经典蓝', panel: '#ffffff', ink: '#0d1726', accent: '#1266ed', selectedInk: '#ffffff', muted: '#455266', border: '#dbe3ed', canvas: '#e8effb', paper: '#fcfdff' },
-    light: { name: '浅色', panel: '#ffffff', ink: '#212121', accent: '#2b2b2b', selectedInk: '#ffffff', muted: '#6e6e6e', border: '#dbdbdb', canvas: '#eeeff1', paper: '#ffffff' },
-    midnight: { name: '深海夜', panel: '#182536', ink: '#edf4ff', accent: '#89b9ff', selectedInk: '#142339', muted: '#b0c1d8', border: '#405570', canvas: '#162231', paper: '#213246', dark: true },
-    dark: { name: '深色', panel: '#1f2124', ink: '#f0f2f5', accent: '#e0e3e6', selectedInk: '#1a1c1f', muted: '#adb0b3', border: '#4a4d4f', canvas: '#17191e', paper: '#25282e', dark: true },
-    'high-contrast': { name: '高对比', panel: '#090909', ink: '#ffffff', accent: '#ffe066', selectedInk: '#111111', muted: '#d8d8d8', border: '#eeeeee', canvas: '#090909', paper: '#141414', dark: true }
+    light: { name: '素笺', panel: '#ffffff', ink: '#1c2026', accent: '#262a31', selectedInk: '#ffffff', muted: '#6a727e', border: '#dde1e6', canvas: '#f6f7f9', paper: '#ffffff', highlight: '#e5e5e6', highlightInk: '#24282e', indexAlpha: 0.72 },
+    paper: { name: '宣纸', panel: '#fffcf0', ink: '#100f0f', accent: '#af3029', selectedInk: '#fffcf0', muted: '#6f6e69', border: '#dad8ce', canvas: '#f2f0e5', paper: '#fffcf0', highlight: '#f7e8dc', highlightInk: '#872823', indexAlpha: 0.771 },
+    jade: { name: '青瓷', panel: '#fafcfb', ink: '#14211b', accent: '#1e6b53', selectedInk: '#ffffff', muted: '#5a6d63', border: '#cfdcd5', canvas: '#eef2ef', paper: '#fafcfb', highlight: '#e4eeea', highlightInk: '#1c5845', indexAlpha: 0.8102 },
+    dark: { name: '松烟', panel: '#1e1f23', ink: '#ecebe7', accent: '#44474f', selectedInk: '#ffffff', muted: '#93918b', border: '#34363c', canvas: '#18191c', paper: '#202125', dark: true, highlight: '#37373b', highlightInk: '#ecebe7', indexAlpha: 0.72 }
   };
   // These are the same appearance examples as candidates_page.cpp, not query results.
   const samples = {
@@ -21,7 +16,7 @@
   };
   const shapeLabels = { rounded: '圆润', square: '方正', capsule: '胶囊' };
   const spacingLabels = { compact: '紧凑', standard: '标准', spacious: '宽松' };
-  const defaults = { theme: 'lavender', shape: 'rounded', spacing: 'standard', fontSize: 20, pageSize: 9 };
+  const defaults = { theme: 'light', shape: 'rounded', spacing: 'standard', fontSize: 20, pageSize: 9 };
   const storageKey = 'modernime-appearance-v1';
   const root = document.querySelector('#appearance-studio');
   const list = document.querySelector('#studio-candidates');
@@ -32,7 +27,9 @@
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (saved) {
-      if (Object.hasOwn(palettes, saved.theme)) state.theme = saved.theme;
+      const legacy = { 'classic-blue': 'light', blue: 'light', amber: 'paper', rose: 'paper', night: 'dark', lavender: 'dark', dusk: 'dark', midnight: 'dark', 'high-contrast': 'dark' };
+      const theme = Object.hasOwn(legacy, saved.theme) ? legacy[saved.theme] : saved.theme;
+      if (Object.hasOwn(palettes, theme)) state.theme = theme;
       if (Object.hasOwn(shapeLabels, saved.shape)) state.shape = saved.shape;
       if (Object.hasOwn(spacingLabels, saved.spacing)) state.spacing = saved.spacing;
       if (Number.isInteger(saved.fontSize) && saved.fontSize >= 14 && saved.fontSize <= 28) state.fontSize = saved.fontSize;
@@ -48,44 +45,23 @@
 
   // Each theme has an original motif, drawn with its actual panel and accent colors.
   const paletteArt = {
-    lavender: `<path d="M8 29Q22 22 37 28T64 26V40H0V32Z" fill="currentColor" opacity=".08"/>
-      <path d="M33 32V19" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-      <path d="M33 23C19 24 17 14 20 10C28 10 33 15 33 23Z" fill="currentColor" opacity=".35"/>
-      <path d="M33 23C46 23 48 14 45 10C37 10 33 15 33 23Z" fill="currentColor" opacity=".6"/>
-      <path d="M33 24C24 19 27 9 33 5C39 9 42 19 33 24Z" fill="currentColor"/>
-      <path d="M10 33H24M39 31H53" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".25"/>`,
     jade: `<path d="M29 35L34 5M29 24L40 15M31 16L22 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
       <path d="M32 25C36 11 45 9 51 10C47 20 41 25 32 25Z" fill="currentColor" opacity=".8"/>
       <path d="M32 18C22 18 17 13 15 7C23 7 29 10 32 18Z" fill="currentColor" opacity=".45"/>
       <path d="M29 31C18 32 13 28 11 23C20 21 26 24 29 31Z" fill="currentColor" opacity=".3"/>
       <path d="M30 18H34M28 29H32" stroke="var(--swatch-panel)" stroke-width="2"/>`,
-    rose: `<path d="M33 26V35M33 33C39 26 43 27 46 27C42 33 38 34 33 33Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M32 6C40 3 48 12 44 18C47 25 37 30 31 26C23 30 15 23 19 17C15 10 25 3 32 6Z" fill="currentColor" opacity=".15"/>
-      <path d="M25 10C34 6 44 13 39 20C34 27 23 22 23 16C23 12 29 10 33 13C37 16 32 20 29 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
-    amber: `<circle cx="39" cy="14" r="8" fill="currentColor" opacity=".85"/>
+    paper: `<circle cx="39" cy="14" r="8" fill="currentColor" opacity=".85"/>
       <path d="M0 28Q17 17 35 27T64 24V40H0Z" fill="currentColor" opacity=".2"/>
       <path d="M0 36Q21 24 41 32T64 29V40H0Z" fill="currentColor" opacity=".4"/>
       <path d="M8 12H18M12 16H22" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".35"/>`,
-    'classic-blue': `<path d="M11 30C5 20 20 16 23 23S14 35 8 34" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="2 3" opacity=".4"/>
-      <path d="M18 17L52 6L41 34L33 23Z" fill="currentColor" opacity=".18"/>
-      <path d="M18 17L52 6L33 23Z" fill="currentColor"/>
-      <path d="M33 23L41 34L52 6Z" fill="currentColor" opacity=".55"/>
-      <path d="M33 23L29 30V21L52 6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>`,
     light: `<circle cx="32" cy="20" r="9" fill="currentColor" opacity=".08"/>
       <circle cx="32" cy="20" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
       <path d="M32 5V9M32 31V35M17 20H21M43 20H47M21 9L24 12M40 28L43 31M21 31L24 28M40 12L43 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
       <path d="M7 35H20M44 35H57" stroke="currentColor" stroke-width="1.2" opacity=".2"/>`,
-    midnight: `<path d="M39 5A10 10 0 1 0 49 19A9 9 0 0 1 39 5Z" fill="currentColor"/>
-      <circle cx="18" cy="11" r="1" fill="currentColor"/><circle cx="25" cy="6" r=".7" fill="currentColor" opacity=".6"/>
-      <path d="M0 29Q8 25 16 29T32 29T48 29T64 29M0 35Q8 31 16 35T32 35T48 35T64 35" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".4"/>`,
     dark: `<circle cx="32" cy="20" r="9" fill="currentColor" opacity=".12"/>
       <circle cx="32" cy="20" r="6" fill="currentColor" opacity=".8"/>
       <ellipse cx="32" cy="20" rx="23" ry="8" transform="rotate(-25 32 20)" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".6"/>
-      <circle cx="13" cy="29" r="2" fill="currentColor"/><path d="M48 6V10M46 8H50M15 9V12M13.5 10.5H16.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>`,
-    'high-contrast': `<circle cx="22" cy="20" r="11" fill="currentColor"/>
-      <path d="M22 9A11 11 0 0 1 22 31Z" fill="var(--swatch-panel)"/>
-      <path d="M40 9H47V31H40ZM51 9H54V31H51Z" fill="currentColor"/>
-      <path d="M22 9A11 11 0 1 1 22 31" fill="none" stroke="currentColor" stroke-width="1.5"/>`
+      <circle cx="13" cy="29" r="2" fill="currentColor"/><path d="M48 6V10M46 8H50M15 9V12M13.5 10.5H16.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>`
   };
 
   const paletteContainer = document.querySelector('#studio-palettes');
@@ -107,7 +83,7 @@
   });
 
   function settingsSnippet() {
-    return `# ModernIME 候选外观配置片段\n# 仅合并以下键到现有 settings.conf，勿覆盖整个文件。\ncandidate.theme=${state.theme}\ncandidate.shape=${state.shape}\ncandidate.font_size=${state.fontSize}\ncandidate.spacing=${state.spacing}\ncandidate.page_size=${state.pageSize}\n`;
+    return `# ModernIME 候选外观配置片段\n# 仅合并以下键到现有 settings.conf，勿覆盖整个文件。\nappearance.sync_candidate_theme=false\ncandidate.theme=${state.theme}\ncandidate.shape=${state.shape}\ncandidate.font_size=${state.fontSize}\ncandidate.spacing=${state.spacing}\ncandidate.page_size=${state.pageSize}\n`;
   }
 
   function update(change = {}, persist = true) {
@@ -119,13 +95,14 @@
     const properties = {
       panel: palette.panel, ink: palette.ink, accent: palette.accent,
       'selected-ink': palette.selectedInk, muted: palette.muted,
+      highlight: palette.highlight, 'highlight-ink': palette.highlightInk, 'index-alpha': palette.indexAlpha,
       border: palette.border, canvas: palette.canvas, paper: palette.paper,
-      'control-accent': palette.dark ? '#7052ad' : palette.accent,
+      'control-accent': palette.dark ? '#44474f' : palette.accent,
       'font-size': `${state.fontSize}pt`,
       'number-size': `${Math.max(10, state.fontSize - 4)}px`,
       'preedit-size': `${Math.max(12, state.fontSize - 2)}px`,
-      'panel-radius': { rounded: '10px', square: '3px', capsule: '28px' }[state.shape],
-      'selected-radius': { rounded: '7px', square: '2px', capsule: '24px' }[state.shape],
+      'panel-radius': { rounded: '12px', square: '4px', capsule: '999px' }[state.shape],
+      'selected-radius': { rounded: '7px', square: '2px', capsule: '999px' }[state.shape],
       gap: { compact: '4px', standard: '8px', spacious: '14px' }[state.spacing],
       padding: { compact: '5px', standard: '8px', spacious: '12px' }[state.spacing],
       'candidate-width': `${state.pageSize * (state.fontSize * 1.53 + 28) + 20}px`
@@ -262,7 +239,7 @@
   }));
   document.querySelector('#studio-reset').addEventListener('click', () => {
     update({ ...defaults });
-    hint.textContent = '已恢复推荐的雾紫外观，试写文字保留。';
+    hint.textContent = '已恢复默认的素笺外观，试写文字保留。';
   });
   document.querySelector('#clear-writing').addEventListener('click', () => {
     writing.value = '';

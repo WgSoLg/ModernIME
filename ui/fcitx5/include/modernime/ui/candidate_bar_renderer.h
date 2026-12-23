@@ -27,6 +27,11 @@ struct TextMetrics final {
     double baseline = 0.0;
 };
 
+// Fixed canvas extents used by the existing page planners and window/frame
+// sizes. They are independent of a material's painter-only shadow spread.
+inline constexpr double kCandidateCanvasRightMargin = 2.0;
+inline constexpr double kCandidateCanvasBottomMargin = 6.0;
+
 struct RenderStyle final {
     Color shadow;
     Color panel;
@@ -37,6 +42,7 @@ struct RenderStyle final {
     Color preedit;
     double panelRadius = 0.0;
     double selectedRadius = 0.0;
+    bool capsule = false;
     double shadowRadius = 0.0;
     double shadowSpread = 0.0;
     double shadowOffsetY = 0.0;
@@ -51,6 +57,7 @@ struct RenderStyle final {
     TextStyle clipboardSubmitIconText;
     Color clipboardSeparator;
     Color clipboardSubmitBackground;
+    Color clipboardSubmitForeground;
     double clipboardPanelRadius = 0.0;
     double clipboardSelectedRadius = 0.0;
     double clipboardSubmitRadius = 0.0;
@@ -64,6 +71,8 @@ struct RenderStyle final {
 
     static RenderStyle reference();
     static RenderStyle fromSettings(const core::ModernIMESettings &settings);
+    static RenderStyle fromSettings(const core::ModernIMESettings &settings,
+                                    core::CandidateTheme effectiveTheme);
 };
 
 class RenderSurface {

@@ -1,6 +1,7 @@
 #include "modernime/settings/settings_ui_contract.h"
 #include "modernime/settings/page_registry.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <ranges>
@@ -32,6 +33,21 @@ int main() {
     assertTrue(pages[8].title == "快捷键",
                "shortcuts uses approved copy");
 
+    const auto nav = modernime::settings::settingsNavigationDefinitions();
+    assertTrue(nav.size() == 7, "seven visible navigation destinations remain");
+    assertTrue(nav[0].group == "输入" && nav[2].group == "输入" &&
+               nav[3].group == "内容" && nav[4].group == "内容" &&
+               nav[5].group == "系统" && nav[6].group == "系统",
+               "the sidebar uses three navigation groups");
+    const auto search = modernime::settings::settingsSearchEntries();
+    assertTrue(std::ranges::any_of(search, [](const auto &entry) {
+        return entry.target == "sync-candidate-theme" && entry.title == "候选栏单独配色";
+    }), "appearance search reflects the inverted toggle");
+
+    assertTrue(std::ranges::any_of(search, [](const auto &entry) {
+        return entry.target == "candidate-theme" &&
+               entry.description == "四套候选栏配色，选中即可预览";
+    }), "the candidate search copy names only the four retained palettes");
     const auto actions = modernime::settings::settingsActionLabels();
     assertTrue(actions.size() == 2, "all toast actions are declared");
     assertTrue(actions[0] == "撤销" && actions[1] == "重试",

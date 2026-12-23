@@ -950,19 +950,22 @@ kbd {
   margin-bottom: 26px;
 }
 .appearance-studio {
-  --studio-panel: #f7f3ff;
-  --studio-ink: #33284b;
-  --studio-accent: #7052ad;
+  --studio-panel: #ffffff;
+  --studio-ink: #1c2026;
+  --studio-accent: #262a31;
   --studio-selected-ink: #fff;
-  --studio-muted: #706080;
-  --studio-border: #d9ccec;
-  --studio-canvas: #eee9f6;
-  --studio-paper: #fdfbff;
-  --studio-control-accent: #7052ad;
+  --studio-muted: #6a727e;
+  --studio-border: #dde1e6;
+  --studio-canvas: #f6f7f9;
+  --studio-paper: #ffffff;
+  --studio-control-accent: #262a31;
   --studio-font-size: 20pt;
+  --studio-highlight: #e5e5e6;
+  --studio-highlight-ink: #24282e;
+  --studio-index-alpha: .72;
   --studio-number-size: 16px;
   --studio-preedit-size: 18px;
-  --studio-panel-radius: 10px;
+  --studio-panel-radius: 12px;
   --studio-selected-radius: 7px;
   --studio-gap: 8px;
   --studio-padding: 8px;
@@ -1118,7 +1121,7 @@ kbd {
   background: transparent;
   border-radius: var(--studio-selected-radius);
   color: var(--studio-ink);
-  transition: background .18s,color .18s,border-radius .25s;
+  transition: none;
 }
 .studio-candidate-list button>span {
   overflow: hidden;
@@ -1130,12 +1133,12 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 .studio-candidate-list .is-selected {
-  background: var(--studio-accent);
-  color: var(--studio-selected-ink);
+  background: var(--studio-highlight);
+  color: var(--studio-highlight-ink);
 }
 .studio-candidate-list .is-selected small {
   color: inherit;
-  opacity: .8;
+  opacity: var(--studio-index-alpha);
 }
 .studio-candidate-list button:hover {
   box-shadow: inset 0 0 0 1px var(--studio-accent);

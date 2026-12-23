@@ -34,6 +34,7 @@ void appendSettingsChoice(GtkWidget *choice, std::string_view text);
 void appendSettingsPaletteChoice(GtkWidget *choice, std::string_view text,
                                  const std::array<GdkRGBA, 3> &colors);
 std::array<GdkRGBA, 3> settingsThemeColors(std::string_view theme);
+std::array<GdkRGBA, 6> settingsThemeThumbnailColors(std::string_view theme);
 int settingsChoiceActive(GtkWidget *choice);
 void setSettingsChoiceActive(GtkWidget *choice, int index);
 enum class SettingsStatusArt { Release, Input };

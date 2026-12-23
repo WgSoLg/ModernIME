@@ -144,8 +144,11 @@ class WebsiteTests(unittest.TestCase):
         html = (ROOT / "website/index.html").read_text()
         digests = []
         themes = re.findall(r'data-client-theme="([a-z]+)"', html)
-        self.assertEqual(set(themes), {"blue", "jade", "amber", "rose", "lavender", "night", "contrast"})
-        self.assertEqual(len(themes), 7)
+        self.assertEqual(themes, ["system", "pure", "paper", "jade", "obsidian"])
+        for key in themes:
+            capture = (ROOT / "website/assets" / f"client-current-candidates-{key}.png").read_bytes()
+            self.assertEqual(capture[:8], bytes.fromhex("89504e470d0a1a0a"))
+        themes = ["lavender", "blue", "jade", "amber", "rose", "night", "contrast"]  # archived v0.2.13
         provenance = json.loads((ROOT / "website/assets/客户端实拍来源.json").read_text())
         self.assertEqual(provenance["客户端版本"], "0.2.13")
         self.assertEqual(provenance["原生尺寸"], [2940, 2160])
@@ -157,7 +160,7 @@ class WebsiteTests(unittest.TestCase):
         gallery_images = [asset for asset in Page(html).assets if "/client-" in asset]
         self.assertTrue(gallery_images)
         for asset in gallery_images:
-            self.assertIn(Path(asset).with_suffix(".png").name, expected)
+            self.assertIn(Path(asset).with_suffix(".png").name, expected | {"client-current-candidates-system.png"})
         for name in ("candidates", "input", "learning"):
             for theme in themes:
                 with self.subTest(page=name, theme=theme):

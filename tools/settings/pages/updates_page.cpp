@@ -364,6 +364,10 @@ private:
         setTarget(*expander, target);
         setAccessibleWidgetText(*expander, title, "展开或收起详情");
         auto *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+        // Keep the disclosure toggle full width and its separator unchanged,
+        // while aligning the text and trailing arrow with ordinary setting rows.
+        gtk_widget_set_margin_start(header, 16);
+        gtk_widget_set_margin_end(header, 16);
         auto *label = gtk_label_new(title);
         gtk_label_set_xalign(GTK_LABEL(label), 0.0F);
         gtk_box_pack_start(GTK_BOX(header), label, TRUE, TRUE, 0);
@@ -373,6 +377,8 @@ private:
         auto *revealer = gtk_revealer_new();
         bindSettingsDisclosure(*expander, revealer, arrow);
         auto *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+        gtk_widget_set_margin_start(content, 16);
+        gtk_widget_set_margin_end(content, 16);
         addStyleClass(content, "modernime-details-content");
         gtk_container_add(GTK_CONTAINER(revealer), content);
         gtk_box_pack_start(GTK_BOX(row), *expander, FALSE, FALSE, 0);

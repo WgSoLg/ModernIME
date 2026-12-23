@@ -9,6 +9,7 @@
 #include "modernime/ui/candidate_bar_layout.h"
 #include "modernime/ui/candidate_pagination.h"
 #include "modernime/ui/candidate_bar_renderer.h"
+#include "modernime/ui/candidate_theme_resolver.h"
 #include "modernime/ui/status_indicator.h"
 #include "modernime/ui/window_anchor.h"
 
@@ -233,6 +234,8 @@ struct ModernIMEUserInterface::Impl final {
     }
     WindowAnchor windowAnchor;
     core::ModernIMESettings appearance = core::defaultSettings();
+    std::optional<CandidateThemeResolver> themeResolver;
+    std::unique_ptr<fcitx::EventSourceTime> systemThemeTimer;
     RenderStyle style = RenderStyle::fromSettings(appearance);
     CandidateBarMetrics metrics = CandidateBarMetrics::fromSettings(appearance);
     double configuredPanelWidth = metrics.panelWidth;
@@ -304,7 +307,8 @@ struct ModernIMEUserInterface::Impl final {
                 appearance = next;
                 ++layoutGeneration;
                 metrics = CandidateBarMetrics::fromSettings(appearance);
-                style = RenderStyle::fromSettings(appearance);
+                style = RenderStyle::fromSettings(appearance, themeResolver
+                    ? themeResolver->resolve(appearance) : appearance.candidateTheme);
                 configuredPanelWidth = metrics.panelWidth;
                 metrics.layoutGeneration = layoutGeneration;
                 for (auto &[key, font] : sharedFontCache) pango_font_description_free(font);
@@ -338,6 +342,8 @@ struct ModernIMEUserInterface::Impl final {
                             loaded.candidatePageSize != appearance.candidatePageSize ||
                             loaded.candidateFontFamily != appearance.candidateFontFamily ||
                             loaded.candidateTheme != appearance.candidateTheme ||
+                            loaded.clientTheme != appearance.clientTheme ||
+                            loaded.syncCandidateTheme != appearance.syncCandidateTheme ||
                             loaded.candidateShape != appearance.candidateShape ||
                             loaded.candidateStyle != appearance.candidateStyle ||
                             loaded.candidateSpacing != appearance.candidateSpacing) {
@@ -489,15 +495,15 @@ struct ModernIMEUserInterface::Impl final {
     int windowWidth() const {
         const auto &layout = pendingFrame->layout;
         return static_cast<int>(std::ceil(
-            layout.panel.x + layout.panel.width + style.shadowSpread -
+            layout.panel.x + layout.panel.width + kCandidateCanvasRightMargin -
             originX));
     }
 
     int windowHeight() const {
         const auto &layout = pendingFrame->layout;
         return static_cast<int>(std::ceil(
-            layout.panel.y + layout.panel.height + style.shadowSpread -
-            originY + style.shadowOffsetY));
+            layout.panel.y + layout.panel.height + kCandidateCanvasBottomMargin -
+            originY));
     }
 
     GdkRectangle logicalCursor(fcitx::InputContext *inputContext) const {
@@ -540,7 +546,7 @@ struct ModernIMEUserInterface::Impl final {
             // Workarea and GTK geometry are logical pixels. Reserve the outer
             // panel/shadow extents before the existing page planner measures.
             width = std::min(width, std::max(1.0,
-                workarea->width - metrics.panelX - style.shadowSpread + originX));
+                workarea->width - metrics.panelX - kCandidateCanvasRightMargin + originX));
         }
         if (width == metrics.panelWidth) {
             return false;
@@ -908,6 +914,9 @@ ModernIMEUserInterface::ModernIMEUserInterface(fcitx::Instance *instance)
         g_message("ModernIME: using the desktop's native candidate panel on Wayland");
         return;
     }
+    impl_->themeResolver.emplace();
+    impl_->style = RenderStyle::fromSettings(impl_->appearance,
+                                            impl_->themeResolver->resolve(impl_->appearance));
     impl_->refreshSettingsIfNeeded();
     impl_->sessionBus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
     impl_->window = gtk_window_new(GTK_WINDOW_POPUP);
@@ -1065,6 +1074,23 @@ ModernIMEUserInterface::ModernIMEUserInterface(fcitx::Instance *instance)
                 return true;
             });
         impl_->gtkEventSource->setEnabled(false);
+        constexpr std::uint64_t themePollUs = 1500000;
+        impl_->systemThemeTimer = instance->eventLoop().addTimeEvent(
+            CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + themePollUs, themePollUs,
+            [this](fcitx::EventSourceTime *source, std::uint64_t) {
+                if (impl_->themeResolver->refreshSystemTheme() &&
+                    impl_->appearance.syncCandidateTheme && impl_->appearance.clientTheme == "system") {
+                    // Repaint only: the current frame and hit geometry keep
+                    // their original identity, layout, and measured bounds.
+                    impl_->style = RenderStyle::fromSettings(impl_->appearance,
+                        impl_->themeResolver->resolve(impl_->appearance));
+                    if (impl_->drawingArea) gtk_widget_queue_draw(impl_->drawingArea);
+                    impl_->pumpPendingGtkEvents();
+                }
+                source->setNextInterval(themePollUs);
+                source->setEnabled(true);
+                return true;
+            });
         impl_->syncGlibSources();
     }
 }
@@ -1086,6 +1112,7 @@ ModernIMEUserInterface::~ModernIMEUserInterface() {
     impl_->gtkIoSources.clear();
     impl_->registeredGlibFds.clear();
     impl_->gtkEventSource.reset();
+    impl_->systemThemeTimer.reset();
     if (impl_->sharedTextLayout != nullptr) {
         g_object_unref(impl_->sharedTextLayout);
     }

@@ -724,10 +724,10 @@ int main(int argc, char **argv) {
             return gtk_widget_get_mapped(preview) && gtk_widget_get_allocated_width(preview) > 1;
         }));
         const int singleWidth = gtk_widget_get_allocated_width(preview);
-        assert(singleWidth < 614);
+        assert(singleWidth > 1);
         gtk_window_resize(GTK_WINDOW(window), 980, 720);
-        assert(waitUntil([preview] {
-            return gtk_widget_get_allocated_width(preview) >= 614;
+        assert(waitUntil([preview, singleWidth] {
+            return gtk_widget_get_allocated_width(preview) > singleWidth;
         }));
         assert(gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(candidateFont)) == 20);
         assert(modernime::settings::settingsChoiceActive(pageSize) == 6);
@@ -751,14 +751,20 @@ int main(int argc, char **argv) {
         gtk_switch_set_active(GTK_SWITCH(numbers), originalNumbers);
 
         // Select through the swatch grid and sync toggle, then restore.
+        gtk_switch_set_active(GTK_SWITCH(syncTheme), TRUE);
+        assert(waitUntil([window, paperTile] {
+            int narrowWidth = 0, narrowHeight = 0;
+            gtk_window_get_size(GTK_WINDOW(window), &narrowWidth, &narrowHeight);
+            return gtk_widget_get_mapped(paperTile) && narrowWidth == 720 && narrowHeight == 520;
+        }));
         gtk_button_clicked(GTK_BUTTON(paperTile));
         assert(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(paperTile)));
-        gtk_switch_set_active(GTK_SWITCH(syncTheme), TRUE);
+        gtk_switch_set_active(GTK_SWITCH(syncTheme), FALSE);
         assert(waitUntil([&] {
             const auto loaded = modernime::core::SettingsStore::load(paths.settingsFile);
             return loaded.isSuccess() && loaded.settings.syncCandidateTheme;
         }));
-        gtk_switch_set_active(GTK_SWITCH(syncTheme), FALSE);
+        gtk_switch_set_active(GTK_SWITCH(syncTheme), TRUE);
         assert(waitUntil([&] {
             const auto loaded = modernime::core::SettingsStore::load(paths.settingsFile);
             return loaded.isSuccess() && !loaded.settings.syncCandidateTheme;

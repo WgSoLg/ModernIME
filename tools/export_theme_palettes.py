@@ -1,21 +1,8 @@
 #!/usr/bin/env python3
 """导出候选栏 / 客户端两套外观调色板，供 website 的色表比对。
 
-数据源（不手抄色值，只解析源码）：
-  候选栏 9 套：ui/fcitx5/src/candidate_bar_renderer.cpp
-               —— RenderStyle::reference() / fromSettings()
-  客户端 7 套：tools/settings/settings_widgets.cpp
-               —— clientPalette() 的 ClientPalette 表
-  主题键名    ：core/include/modernime/core/settings.h
-               —— kCandidateThemes / kClientThemes
-
-候选栏必须覆盖三条路径，只比 palette(0x...) 会漏 3 套：
-  1. classic-blue : reference() 的浮点默认值
-  2. light / dark : fromSettings() 里的 if-else 浮点数组
-  3. 其余 6 套    : palette(0x...) 的十六进制参数
-
-浮点转 hex 用四舍五入（半入）：0.10*255=25.5 -> 26。
-
+候选栏四套共用渲染器的 palette(...)；客户端五项中，跟随系统在运行时
+选择素笺/松烟。按 settings.h 中实际的键顺序导出，不依赖下标。
 用法：
   python3 tools/export_theme_palettes.py                # 打印 JSON
   python3 tools/export_theme_palettes.py --check 网站目录 # 打印并核对官网色表
@@ -35,16 +22,7 @@ RENDERER = REPO / "ui/fcitx5/src/candidate_bar_renderer.cpp"
 WIDGETS = REPO / "tools/settings/settings_widgets.cpp"
 SETTINGS_H = REPO / "core/include/modernime/core/settings.h"
 
-# 候选栏：渲染器字段 -> 输出键
-CANDIDATE_FIELD_MAP = {
-    "panel": "panel",
-    "text": "ink",
-    "selected": "accent",
-    "selectedText": "selectedInk",
-    "border": "border",
-}
 CANDIDATE_KEYS = ("panel", "ink", "accent", "selectedInk", "muted", "border")
-MUTED_FIELDS = ("preedit", "annotation")
 
 # 客户端：官网用到的键 -> ClientPalette 字段（这是约定，必须写成数据）
 CLIENT_MAPPING = {
@@ -55,31 +33,17 @@ CLIENT_MAPPING = {
 }
 CLIENT_KEYS = ("canvas", "ink", "border", "accent")
 
-# 与主映射不同、且是有意为之的两套，必须带理由
+# 与主映射不同的主题例外，必须带理由
 CLIENT_OVERRIDES = {
     "obsidian": {
-        "border": ("border", "曜石是暗底，点阵与截图描边取更暗的 border，不用更亮的 controlBorder"),
-    },
-    "dusk": {
-        "border": ("border", "暮紫是暗底，点阵与截图描边取更暗的 border，不用更亮的 controlBorder"),
-    },
-    "contrast": {
-        "ink": ("ink", "高对比主题的注释文字取 ink 而非 muted，保持最高对比"),
+        "border": ("border", "松烟是暗底，点阵与截图描边取更暗的 border，不用更亮的 controlBorder"),
     },
 }
 
-ASSIGN_RE = re.compile(r"((?:style\.\w+\s*=\s*)+)\{([^{}]*)\}")
 CASE_RE = re.compile(r"case\s+core::CandidateTheme::(\w+)\s*:\s*palette\(([^;]*?)\)\s*;")
 CLIENT_ROW_RE = re.compile(
     r'\{\s*"([\w-]+)",\s*((?:"#[0-9a-fA-F]{6}",?\s*)+)(true|false)\s*\}'
 )
-
-
-def to_hex(floats: list[float]) -> str:
-    if len(floats) < 3:
-        raise ValueError(f"颜色分量不足: {floats}")
-    parts = [max(0, min(255, int(v * 255.0 + 0.5))) for v in floats[:3]]
-    return "#%02x%02x%02x" % tuple(parts)
 
 
 def hex_literal(token: str) -> str:
@@ -100,35 +64,6 @@ def slice_fn(text: str, header: str) -> str:
             if depth == 0:
                 return text[start:i + 1]
     raise ValueError(f"未闭合的函数体: {header}")
-
-
-def slice_branch(text: str, marker: str) -> str:
-    start = text.index(marker)
-    depth = 0
-    opened = False
-    for i in range(start, len(text)):
-        if text[i] == "{":
-            depth += 1
-            opened = True
-        elif text[i] == "}":
-            depth -= 1
-            if opened and depth == 0:
-                return text[start:i + 1]
-    raise ValueError(f"未闭合的分支: {marker}")
-
-
-def parse_block(body: str) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for names, values in ASSIGN_RE.findall(body):
-        fields = re.findall(r"style\.(\w+)", names)
-        try:
-            numbers = [float(v) for v in values.split(",")]
-        except ValueError:
-            continue  # 字体之类的非纯数值初始化
-        rendered = to_hex(numbers)
-        for field in fields:
-            out[field] = rendered
-    return out
 
 
 def slice_array(text: str, name: str) -> str:
@@ -161,28 +96,8 @@ def theme_keys() -> tuple[dict[str, str], list[str]]:
 
 def build_candidate_themes(enum_to_key: dict[str, str]) -> dict[str, dict[str, str]]:
     text = RENDERER.read_text(encoding="utf-8")
-    reference = parse_block(slice_fn(text, "RenderStyle RenderStyle::reference()"))
-    from_settings = slice_fn(text, "RenderStyle RenderStyle::fromSettings(")
-    dark = parse_block(slice_branch(from_settings, "::Dark)"))
-    light = parse_block(slice_branch(from_settings, "::Light)"))
-
-    def assemble(fields: dict[str, str]) -> dict[str, str]:
-        merged = dict(reference)
-        merged.update(fields)
-        palette = {out: merged[field] for field, out in CANDIDATE_FIELD_MAP.items()}
-        muted = next((merged[f] for f in MUTED_FIELDS if f in merged), None)
-        if muted is None:
-            raise KeyError("渲染器里找不到 muted 色（preedit/annotation）")
-        palette["muted"] = muted
-        return {k: palette[k] for k in CANDIDATE_KEYS}
-
-    themes = {
-        "light": assemble(light),       # 路径 2
-        "dark": assemble(dark),
-    }
-    if "classic-blue" in enum_to_key.values():
-        themes["classic-blue"] = assemble({})   # 路径 1
-    for enum_name, args in CASE_RE.findall(from_settings):  # 路径 3
+    themes = {}
+    for enum_name, args in CASE_RE.findall(text):
         key = enum_to_key.get(enum_name)
         if key is None:
             raise ValueError(f"settings.h 里没有 {enum_name} 的键名")
@@ -190,7 +105,9 @@ def build_candidate_themes(enum_to_key: dict[str, str]) -> dict[str, dict[str, s
         if len(parts) != 6:
             raise ValueError(f"{enum_name} 的 palette 参数不是 6 个: {parts}")
         themes[key] = dict(zip(CANDIDATE_KEYS, parts))
-    return dict(sorted(themes.items()))
+    if set(themes) != set(enum_to_key.values()):
+        raise ValueError("候选栏设置键与渲染色板不一致")
+    return {key: themes[key] for key in enum_to_key.values()}
 
 
 def client_field_order() -> list[str]:
@@ -225,7 +142,7 @@ def build_client_themes(client_keys: list[str]) -> dict[str, dict[str, str]]:
             field = overrides.get(out, (CLIENT_MAPPING[out], None))[0]
             palette[out] = row[field]
         themes[key] = palette
-    return dict(sorted(themes.items()))
+    return {key: themes[key] for key in client_keys if key in themes}
 
 
 def commit_id() -> str:
@@ -268,6 +185,9 @@ def check_tables(website: Path, candidate: dict, client: dict) -> int:
         for key_a, key_b, body in entry.findall(block):
             site[key_a or key_b] = {k: v.lower() for k, v in
                                     re.findall(r"(\w+)\s*:\s*'(#[0-9a-fA-F]{6})'", body)}
+        if "system" not in site:
+            print("MISSING app.js system", file=sys.stderr); drift += 1
+        site.pop("system", None)  # 跟随项没有独立基色。
         for key, palette in client.items():
             if key not in site:
                 print(f"MISSING app.js {key}", file=sys.stderr); drift += 1; continue
@@ -280,7 +200,7 @@ def check_tables(website: Path, candidate: dict, client: dict) -> int:
             print(f"EXTRA app.js {key}: ClientPalette 里没有", file=sys.stderr); drift += 1
 
     if drift == 0:
-        print(f"OK: 候选栏 {len(candidate)} 套 + 客户端 {len(client)} 套与官网色表一致",
+        print(f"OK: 候选栏 {len(candidate)} 套、设置 {len(client) + 1} 项（含跟随系统），官网色表一致",
               file=sys.stderr)
     return drift
 
@@ -298,12 +218,13 @@ def main() -> int:
     payload = {
         "generated_by": "tools/export_theme_palettes.py",
         "source": {
-            "candidate": "ui/fcitx5/src/candidate_bar_renderer.cpp:98 RenderStyle::fromSettings",
-            "client": "tools/settings/settings_widgets.cpp:23 clientPalette",
+            "candidate": "ui/fcitx5/src/candidate_bar_renderer.cpp RenderStyle::fromSettings",
+            "client": "tools/settings/settings_widgets.cpp clientPalette",
             "keys": "core/include/modernime/core/settings.h kCandidateThemes / kClientThemes",
         },
         "commit": commit_id(),
-        "rounding": "round_half_up(v * 255)",
+        "clientThemeOrder": client_keys,
+        "clientSystemTheme": {"light": "pure", "dark": "obsidian"},
         "mapping": {
             "client": dict(CLIENT_MAPPING),
             "overrides": {k: {f: {"field": v[0], "reason": v[1]} for f, v in o.items()}
@@ -314,7 +235,7 @@ def main() -> int:
         "candidateThemes": candidate,
         "clientThemes": client,
     }
-    print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
 
     if args.check:
         return 1 if check_tables(args.check, candidate, client) else 0

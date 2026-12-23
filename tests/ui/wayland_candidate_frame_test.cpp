@@ -6,7 +6,7 @@ using namespace modernime;
 
 int main() {
     core::ModernIMESettings settings;
-    settings.candidateTheme = core::CandidateTheme::ClassicBlue;
+    settings.candidateTheme = core::CandidateTheme::Light;
     settings.candidateShape = core::CandidateShape::Rounded;
     settings.candidateStyle = core::CandidateStyle::Standard;
     settings.candidateFontFamily = "Noto Sans CJK SC";

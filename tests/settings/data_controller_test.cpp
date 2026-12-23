@@ -8,9 +8,11 @@
 #include <fstream>
 #include <future>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <sqlite3.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
@@ -603,6 +605,121 @@ void testDataControllerSnapshotAndSaveBaseline() {
     assertTrue(snapCorrupt.diagnostics[0].lineNumber == 2, "diagnostic line number is 2");
 }
 
+void testFirstDictionarySaveCreatesMissingParent() {
+    using namespace modernime::settings;
+    using modernime::pinyin::UserDictionaryEntry;
+    const auto dir = testDirectory("first-save-missing-parent");
+    const auto path = dir / "xdg-data" / "modernime" / "user-dictionary.txt";
+    assertTrue(!std::filesystem::exists(path.parent_path()), "first save starts without a data directory");
+    const auto initial = DataController::loadDictionaryForEditing(path);
+    assertTrue(initial.status == DictionaryLoadStatus::NonExistent && !initial.exists,
+               "missing directory must yield a genuine nonexistent file baseline");
+    const std::vector<UserDictionaryEntry> draft{{"nihao", "你好", 10.0F}};
+    std::string error;
+    const auto result = DataController::saveDictionaryIfUnchanged(
+        path, draft, DictionaryExpectedBaseline::fromSnapshot(initial), &error);
+    assertTrue(result == DictionarySaveResult::Saved,
+               "first save creates the missing parent before taking its dictionary lock: " + error);
+    const auto saved = DataController::loadDictionaryForEditing(path);
+    assertTrue(saved.status == DictionaryLoadStatus::Success && saved.entries.size() == 1 &&
+                   saved.entries.front().phrase == "你好" && saved.entries.front().weight == 10.0F,
+               "first save reloads exact persisted entry and weight");
+    struct stat lockStatus {};
+    const auto lockPath = path.string() + ".lock";
+    assertTrue(::lstat(lockPath.c_str(), &lockStatus) == 0 && S_ISREG(lockStatus.st_mode) &&
+                   (lockStatus.st_mode & 0777) == 0600,
+               "first save still creates a regular owner-only lock file");
+
+    // Simulate an external deletion after a successful read. Such a stale
+    // hash is not permission to resurrect the deleted data directory.
+    std::filesystem::remove_all(path.parent_path());
+    error.clear();
+    const auto stale = DataController::saveDictionaryIfUnchanged(
+        path, draft, DictionaryExpectedBaseline::fromSnapshot(saved), &error);
+    assertTrue(stale != DictionarySaveResult::Saved && !error.empty() &&
+                   !std::filesystem::exists(path.parent_path()),
+               "stale existing-file baseline never recreates an externally removed parent");
+    std::filesystem::remove_all(dir);
+}
+
+void testConcurrentFirstDictionarySaveKeepsBaselineConflict() {
+    using namespace modernime::settings;
+    using modernime::pinyin::UserDictionaryEntry;
+    const auto dir = testDirectory("concurrent-first-save");
+    const auto path = dir / "new" / "modernime" / "dictionary.txt";
+    const auto baseline = DictionaryExpectedBaseline::fromSnapshot(
+        DataController::loadDictionaryForEditing(path));
+    const std::vector<UserDictionaryEntry> draftA{{"nihao", "你好", 10.0F}};
+    const std::vector<UserDictionaryEntry> draftB{{"xiexie", "谢谢", 20.0F}};
+    std::promise<void> begin;
+    const auto start = begin.get_future().share();
+    auto submit = [&](const auto &draft) {
+        start.wait();
+        return DataController::saveDictionaryIfUnchanged(path, draft, baseline, nullptr);
+    };
+    auto a = std::async(std::launch::async, [&] { return submit(draftA); });
+    auto b = std::async(std::launch::async, [&] { return submit(draftB); });
+    begin.set_value();
+    const auto ra = a.get();
+    const auto rb = b.get();
+    assertTrue((ra == DictionarySaveResult::Saved && rb == DictionarySaveResult::Conflict) ||
+                   (rb == DictionarySaveResult::Saved && ra == DictionarySaveResult::Conflict),
+               "two writers sharing a first-save baseline have exactly one winner and one conflict");
+    const auto saved = DataController::loadDictionaryForEditing(path);
+    const auto &winner = ra == DictionarySaveResult::Saved ? draftA.front() : draftB.front();
+    assertTrue(saved.status == DictionaryLoadStatus::Success && saved.entries.size() == 1 &&
+                   saved.entries.front().phrase == winner.phrase &&
+                   saved.entries.front().weight == winner.weight,
+               "first-save loser never overwrites the winner's contents");
+    assertTrue(draftA.front().phrase == "你好" && draftB.front().phrase == "谢谢",
+               "the unsuccessful caller's draft remains unchanged");
+    std::filesystem::remove_all(dir);
+}
+
+void testFirstDictionarySaveRespectsUnwritableParent() {
+    using namespace modernime::settings;
+    using modernime::pinyin::UserDictionaryEntry;
+    if (::geteuid() == 0) {
+        std::cout << "Root can bypass directory mode bits; read-only permission fixture not exercised.\n";
+        return;
+    }
+    const auto dir = testDirectory("first-save-read-only");
+    const auto path = dir / "new" / "dictionary.txt";
+    const std::vector<UserDictionaryEntry> draft{{"nihao", "你好", 10.0F}};
+    assertTrue(::chmod(dir.c_str(), 0500) == 0, "fixture parent is read-only");
+    const auto initial = DataController::loadDictionaryForEditing(path);
+    std::string error;
+    const auto result = DataController::saveDictionaryIfUnchanged(
+        path, draft, DictionaryExpectedBaseline::fromSnapshot(initial), &error);
+    const bool absent = !std::filesystem::exists(path.parent_path());
+    assertTrue(::chmod(dir.c_str(), 0700) == 0, "restore test fixture permissions for cleanup");
+    assertTrue(result == DictionarySaveResult::IoError && !error.empty() && absent,
+               "an unwritable parent fails without creating or replacing the dictionary");
+    assertTrue(draft.front().phrase == "你好" && draft.front().weight == 10.0F,
+               "the unsaved draft remains intact after the permission error");
+    std::filesystem::remove_all(dir);
+}
+
+void testFirstDictionarySaveDoesNotFollowSymlinkLock() {
+    using namespace modernime::settings;
+    const auto dir = testDirectory("first-save-symlink-lock");
+    const auto path = dir / "dictionary.txt";
+    const auto sentinel = dir / "untouched.txt";
+    { std::ofstream(sentinel) << "protected"; }
+    const auto lockPath = path.string() + ".lock";
+    std::filesystem::create_symlink(sentinel.filename(), lockPath);
+    std::string error;
+    const auto saved = DataController::saveDictionaryIfUnchanged(
+        path, {{"nihao", "你好", 10.0F}}, DictionaryExpectedBaseline::nonExistent(), &error);
+    std::ifstream input(sentinel);
+    const std::string contents((std::istreambuf_iterator<char>(input)), {});
+    assertTrue(saved == DictionarySaveResult::IoError && !error.empty() &&
+                   !std::filesystem::exists(path) && contents == "protected" &&
+                   std::filesystem::is_symlink(std::filesystem::symlink_status(lockPath)),
+               "first save keeps O_NOFOLLOW protection and leaves a symlink's target untouched");
+    std::filesystem::remove_all(dir);
+}
+
 void testDictionaryInspectionFailureIsNotTreatedAsMissing() {
     using namespace modernime::settings;
     const auto dir = testDirectory("dictionary-inspection-error");
@@ -628,6 +745,10 @@ void testDictionaryInspectionFailureIsNotTreatedAsMissing() {
 } // namespace
 
 int main() {
+    testFirstDictionarySaveCreatesMissingParent();
+    testConcurrentFirstDictionarySaveKeepsBaselineConflict();
+    testFirstDictionarySaveRespectsUnwritableParent();
+    testFirstDictionarySaveDoesNotFollowSymlinkLock();
     testDictionaryInspectionFailureIsNotTreatedAsMissing();
     testUserDictionaryEditingAndRoundTrip();
     testDictionaryImportExportUsesValidatedRows();

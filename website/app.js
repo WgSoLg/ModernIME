@@ -104,43 +104,48 @@ if (document.querySelector('#hero-result')) {
 }
 if (document.querySelector('#client')) {
   const clientPages = {
-    candidates: { title: '候选与外观', description: '界面主题与候选栏配色独立选择。调整轮廓、字号和间距，即时预览后保存。', alt: 'ModernIME 实际客户端：候选与外观，可调整配色、轮廓、字体和间距' },
-    input: { title: '输入习惯', description: '全拼、小鹤与自然码双拼。切换按键和模糊音，都可以按习惯调整。', alt: 'ModernIME 实际客户端：输入习惯，可设置拼音方案、中英文切换与模糊音' },
-    learning: { title: '学习记录', description: '在「我的词语」中查看学习记录、备份或清理；学习开关在「输入习惯」中管理。', alt: 'ModernIME 实际客户端：学习记录，展示我的词语中的本地学习记录' }
+    candidates: { title: '外观', description: '候选栏默认跟随设置窗口，也能单独配色。调整轮廓、字号和间距，立即预览，自动保存。', alt: 'ModernIME 实际客户端：外观，可调整配色、轮廓、字体和间距' },
+    input: { title: '输入', description: '全拼、小鹤与自然码双拼。切换按键和模糊音，都可以按习惯调整。', alt: 'ModernIME 实际客户端：输入习惯，可设置拼音方案、中英文切换与模糊音' },
+    learning: { title: '学习记录', description: '在「词库与短语」里查看学习记录；学习开关在「输入」里管理。', alt: 'ModernIME 历史实拍：学习记录，展示旧版客户端中的本地学习记录' }
   };
   const screenshot = document.querySelector('#client-screenshot');
   const screenshotDialog = document.querySelector('#screenshot-dialog');
   // Theme swatches follow the current native ClientPalette. Screenshots retain
   // their documented capture baseline; candidate palettes remain independent.
   const clientThemes = {
-    lavender: { name: '雾紫', canvas: '#efedf3', accent: '#765b9f', ink: '#706c78', border: '#cbc7d3' },
-    blue: { name: '晴空蓝', canvas: '#edf0f4', accent: '#3869d4', ink: '#6b727d', border: '#c8cdd5' },
-    jade: { name: '青竹绿', canvas: '#edf1ef', accent: '#347b65', ink: '#69726d', border: '#c6cec9' },
-    amber: { name: '暖砂橙', canvas: '#f1eee8', accent: '#966033', ink: '#746e66', border: '#cec8bf' },
-    rose: { name: '玫瑰粉', canvas: '#f2edef', accent: '#a04d70', ink: '#756b70', border: '#d0c6cb' },
-    night: { name: '深海夜', canvas: '#192635', accent: '#8bb5ed', ink: '#abbcd0', border: '#394b60' },
-    contrast: { name: '高对比', canvas: '#0c1013', accent: '#ffdf70', ink: '#ffffff', border: '#d0dbe5' }
+    system: { name: '跟随系统' },
+    pure: { name: '素笺', canvas: '#eef0f3', ink: '#5b636e', border: '#cdd2d9', accent: '#2f4a73' },
+    paper: { name: '宣纸', canvas: '#eae7da', ink: '#64625d', border: '#cecdc3', accent: '#343331' },
+    jade: { name: '青瓷', canvas: '#e5ebe7', ink: '#4f6359', border: '#bccbc3', accent: '#1e6b53' },
+    obsidian: { name: '松烟', canvas: '#141517', ink: '#a09e98', border: '#2f3136', accent: '#a9c6e6' }
   };
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+  const resolvedTheme = key => key === "system" ? (systemDark.matches ? "obsidian" : "pure") : key;
   const clientSection = document.querySelector('#client');
   let clientPage = 'candidates';
-  let clientTheme = 'lavender';
+  let clientTheme = 'system';
   function updateClientPreview(motion = {}) {
     const page = clientPages[clientPage];
-    const theme = clientThemes[clientTheme];
-    const src = `assets/client-v0213-${clientPage}-${clientTheme}.webp`;
-    const alt = `${page.alt}，${theme.name}界面主题`;
+    const theme = clientThemes[resolvedTheme(clientTheme)];
+    const current = clientPage === 'candidates';
+    // Keep historical photos clearly marked rather than recoloring them.
+    const archived = {pure:'blue', paper:'amber', jade:'jade', obsidian:'night'};
+    const src = current ? `assets/client-current-candidates-${clientTheme}.png`
+                        : `assets/client-v0213-${clientPage}-${archived[resolvedTheme(clientTheme)]}.webp`;
+    const alt = `${page.alt}，${current ? clientThemes[clientTheme].name + "界面主题" : "v0.2.13 历史实拍"}`;
     if (window.siteMotion) window.siteMotion.image(screenshot, src, alt, motion);
     else { screenshot.src = src; screenshot.alt = alt; }
     clientSection.dataset.previewTheme = clientTheme;
     for (const key of ['canvas', 'accent', 'ink', 'border']) clientSection.style.setProperty('--client-' + key, theme[key]);
     document.querySelectorAll('.client-theme-options button').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.clientTheme === clientTheme));
-      button.style.setProperty('--swatch', clientThemes[button.dataset.clientTheme].accent);
+      button.style.setProperty('--swatch', clientThemes[resolvedTheme(button.dataset.clientTheme)].accent);
     });
     document.querySelector('#client-description').textContent = page.description;
-    document.querySelector('#client-capture-label').textContent = `${theme.name} · 2940 × 2160 实拍`;
-    document.querySelector('#open-screenshot').setAttribute('aria-label', `高清查看${theme.name}主题的${page.title}客户端截图`);
+    document.querySelector('#client-capture-label').textContent = `${current ? clientThemes[clientTheme].name + " · 本机实拍" : "v0.2.13 · 历史实拍"}`;
+    document.querySelector('#open-screenshot').setAttribute('aria-label', `查看${page.title}客户端截图`);
   }
+  systemDark.addEventListener('change', () => { if (clientTheme === 'system') updateClientPreview(); });
   wireTabs(document.querySelector('.client-tabs'), tab => {
     const direction = Object.keys(clientPages).indexOf(tab.dataset.client) > Object.keys(clientPages).indexOf(clientPage) ? 1 : -1;
     clientPage = tab.dataset.client;
@@ -158,7 +163,7 @@ if (document.querySelector('#client')) {
     full.src = screenshot.src;
     full.alt = screenshot.alt;
     document.querySelector('#original-screenshot').href = screenshot.src.replace('.webp', '.png');
-    document.querySelector('#screenshot-caption').textContent = `${clientThemes[clientTheme].name}主题 · ${clientPages[clientPage].title} · 2940 × 2160 原生截图`;
+    document.querySelector('#screenshot-caption').textContent = `${clientPage === "candidates" ? clientThemes[clientTheme].name : "v0.2.13 历史界面"} · ${clientPages[clientPage].title}`;
     screenshotDialog.showModal();
     window.siteMotion?.openDialog(screenshotDialog);
     document.body.style.overflow = 'hidden';

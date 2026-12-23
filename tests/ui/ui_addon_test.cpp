@@ -563,6 +563,11 @@ int main(int argc, char *argv[]) {
     modernime::core::ModernIMESettings initialSettings = modernime::core::defaultSettings();
     initialSettings.candidateFontSize = 14;
     initialSettings.candidatePageSize = 5;
+    initialSettings.clientTheme = "pure";
+    initialSettings.syncCandidateTheme = true;
+    initialSettings.candidateTheme = modernime::core::CandidateTheme::Dark;
+    // Standard has solid panel pixels, making the active theme exact and testable.
+    initialSettings.candidateStyle = modernime::core::CandidateStyle::Standard;
     const bool workareaTest = argc == 2 && std::string_view(argv[1]) == "--workarea";
     if (workareaTest) {
         initialSettings.candidateFontSize = 28;
@@ -618,6 +623,20 @@ int main(int argc, char *argv[]) {
     uiAddon.update(fcitx::UserInterfaceComponent::InputPanel, &context);
 
     paint(uiAddon);
+    // When following the pure window skin, the independently stored dark
+    // candidate key must not determine the actual production panel color.
+    auto *followingSurface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1000, 120);
+    auto *followingContext = cairo_create(followingSurface);
+    uiAddon.draw(followingContext);
+    cairo_surface_flush(followingSurface);
+    const auto *followingPixels = cairo_image_surface_get_data(followingSurface);
+    const auto *followingRow = reinterpret_cast<const std::uint32_t *>(
+        followingPixels + 5 * cairo_image_surface_get_stride(followingSurface));
+    assertTrue(followingRow[200] == 0xffffffffU,
+               "following pure renders the exact opaque light panel, not the stored dark key");
+    cairo_destroy(followingContext);
+    cairo_surface_destroy(followingSurface);
+    drainGtkEvents();
 
     // 2. Perform click on first candidate area
     // In horizontal layout at font size 14, (x=30, y=14) hits candidate 0
@@ -666,6 +685,7 @@ int main(int argc, char *argv[]) {
 
     // Change only the new appearance settings: same size, fresh geometry.
     newSettings.candidateFontFamily = "DejaVu Sans";
+    newSettings.syncCandidateTheme = false;
     newSettings.candidateTheme = modernime::core::CandidateTheme::Dark;
     newSettings.candidateSpacing = modernime::core::CandidateSpacing::Compact;
     g_usleep(1600000);
@@ -681,8 +701,8 @@ int main(int argc, char *argv[]) {
     cairo_surface_flush(appearanceSurface);
     const auto *pixels = cairo_image_surface_get_data(appearanceSurface);
     const auto *row = reinterpret_cast<const std::uint32_t *>(pixels + 5 * cairo_image_surface_get_stride(appearanceSurface));
-    assertTrue((row[200] >> 24) == 255 && ((row[200] >> 16) & 255) >= 10 &&
-                   ((row[200] >> 16) & 255) < 64, "production candidate panel actually renders the dark theme");
+    assertTrue(row[200] == 0xff1e1f23U,
+               "independent dark renders the exact opaque dark panel despite the pure window skin");
     if (const auto *capture = std::getenv("MODERNIME_TEST_APPEARANCE_CAPTURE"))
         assertTrue(cairo_surface_write_to_png(appearanceSurface, capture) == CAIRO_STATUS_SUCCESS, "capture production appearance");
     cairo_destroy(appearanceContext);

@@ -23,6 +23,8 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 
@@ -258,6 +260,88 @@ void testDictionaryReadStateControlsMutation(const std::filesystem::path &tempDi
     page.reset();
     gtk_widget_destroy(window);
     std::cout << "[Test] testDictionaryReadStateControlsMutation PASSED!" << std::endl;
+}
+
+void testDictionaryFirstSaveCreatesMissingDataDirectory(const std::filesystem::path &tempDir) {
+    std::cout << "[Test] Running testDictionaryFirstSaveCreatesMissingDataDirectory..." << std::endl;
+    const auto path = tempDir / "first-save" / "modernime" / "user-dictionary.txt";
+    assert(!std::filesystem::exists(path.parent_path()));
+    std::string notification;
+    auto page = std::make_unique<modernime::settings::DictionaryPage>(path,
+        [&](std::string message) { notification = std::move(message); });
+    auto *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_container_add(GTK_CONTAINER(window), page->widget());
+    gtk_widget_show_all(window);
+    auto *add = findTarget(page->widget(), "dictionary-add");
+    auto *view = GTK_TREE_VIEW(findTarget(page->widget(), "dictionary-list"));
+    assert(add && view);
+    const auto rowCount = [&] { return gtk_tree_model_iter_n_children(gtk_tree_view_get_model(view), nullptr); };
+    pumpEventsUntil([&] { return gtk_widget_get_sensitive(add) && rowCount() == 0; });
+    assert(gtk_widget_get_sensitive(add) && rowCount() == 0);
+    inEntryDialog(add, [](GtkDialog *dialog, GtkEntry *phrase, GtkEntry *pinyin) {
+        gtk_entry_set_text(phrase, "初次保存");
+        gtk_entry_set_text(pinyin, "chu'ci'bao'cun");
+        gtk_dialog_response(dialog, GTK_RESPONSE_ACCEPT);
+    });
+    pumpEventsUntil([&] { return !notification.empty() && gtk_widget_get_sensitive(add); });
+    std::cout << "  first-save notification: " << notification << std::endl;
+    assert(notification.find("已保存") != std::string::npos &&
+           std::filesystem::is_regular_file(path));
+    const auto reloaded = modernime::settings::DataController::loadDictionaryForEditing(path);
+    assert(reloaded.status == modernime::settings::DictionaryLoadStatus::Success &&
+           reloaded.entries.size() == 1 && reloaded.entries.front().phrase == "初次保存");
+    assert(!page->hasUnsavedChanges());
+    pumpEventsUntil([&] { return rowCount() == 1; });
+    assert(rowCount() == 1);
+    page.reset();
+    gtk_widget_destroy(window);
+    std::cout << "[Test] testDictionaryFirstSaveCreatesMissingDataDirectory PASSED!" << std::endl;
+}
+
+void testDictionaryFirstSaveReadOnlyRetainsDraft(const std::filesystem::path &tempDir) {
+    if (::geteuid() == 0) {
+        std::cout << "Root bypasses directory mode bits; GTK read-only fixture not exercised." << std::endl;
+        return;
+    }
+    const auto parent = tempDir / "first-save-readonly";
+    std::filesystem::create_directories(parent);
+    const auto path = parent / "modernime" / "user-dictionary.txt";
+    std::string notification;
+    auto page = std::make_unique<modernime::settings::DictionaryPage>(path,
+        [&](std::string message) { notification = std::move(message); });
+    auto *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_container_add(GTK_CONTAINER(window), page->widget());
+    gtk_widget_show_all(window);
+    auto *add = findTarget(page->widget(), "dictionary-add");
+    assert(add);
+    pumpEventsUntil([&] { return gtk_widget_get_sensitive(add); });
+    assert(gtk_widget_get_sensitive(add));
+    assert(::chmod(parent.c_str(), 0500) == 0);
+    inEntryDialog(add, [](GtkDialog *dialog, GtkEntry *phrase, GtkEntry *pinyin) {
+        gtk_entry_set_text(phrase, "草稿");
+        gtk_entry_set_text(pinyin, "cao'gao");
+        gtk_dialog_response(dialog, GTK_RESPONSE_ACCEPT);
+    });
+    pumpEventsUntil([&] { return !notification.empty() && gtk_widget_get_sensitive(add); });
+    const bool unchanged = !std::filesystem::exists(path.parent_path());
+    assert(::chmod(parent.c_str(), 0700) == 0);
+    assert(!notification.empty() && notification.find("已保存") == std::string::npos);
+    assert(unchanged && page->hasUnsavedChanges());
+    notification.clear();
+    inEntryDialog(add, [](GtkDialog *dialog, GtkEntry *phrase, GtkEntry *pinyin) {
+        assert(std::string_view(gtk_entry_get_text(phrase)) == "草稿");
+        assert(std::string_view(gtk_entry_get_text(pinyin)) == "cao'gao");
+        gtk_dialog_response(dialog, GTK_RESPONSE_ACCEPT);
+    });
+    pumpEventsUntil([&] { return !notification.empty() && gtk_widget_get_sensitive(add); });
+    assert(notification.find("已保存") != std::string::npos);
+    const auto reloaded = modernime::settings::DataController::loadDictionaryForEditing(path);
+    assert(reloaded.status == modernime::settings::DictionaryLoadStatus::Success &&
+           reloaded.entries.size() == 1 && reloaded.entries.front().phrase == "草稿");
+    assert(!page->hasUnsavedChanges());
+    page.reset();
+    gtk_widget_destroy(window);
+    std::cout << "[Test] testDictionaryFirstSaveReadOnlyRetainsDraft PASSED!" << std::endl;
 }
 
 void testDictionaryFailedSaveRetainsEntryDraft(const std::filesystem::path &tempDir) {
@@ -1532,6 +1616,8 @@ int main(int argc, char **argv) {
     std::filesystem::create_directories(tempDir);
 
     try {
+        testDictionaryFirstSaveCreatesMissingDataDirectory(tempDir);
+        testDictionaryFirstSaveReadOnlyRetainsDraft(tempDir);
         testDictionaryDialogKeepsOpeningBaseline(tempDir);
         testDictionaryFailedSaveRetainsEntryDraft(tempDir);
         testDictionaryReadStateControlsMutation(tempDir);
