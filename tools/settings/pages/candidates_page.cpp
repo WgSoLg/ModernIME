@@ -665,7 +665,7 @@ private:
         g_signal_connect_object(tile, "toggled",
             G_CALLBACK(+[](GtkToggleButton *button, GtkWidget *mark) {
                 gtk_widget_set_opacity(mark, gtk_toggle_button_get_active(button) ? 1.0 : 0.0);
-            }), check, G_CONNECT_DEFAULT);
+            }), check, static_cast<GConnectFlags>(0));
     }
 
     void buildThemeCard() {
