@@ -212,51 +212,6 @@ GtkWidget *appendGroup(GtkWidget *page, const char *title) {
     return card;
 }
 
-// Opening the system dialog is its own success feedback. Only a failed request
-// needs to surface in the settings window; the preview is never a status area.
-void finishPanelPreferences(GWeakRef *request, GError *error) {
-    if (auto *button = g_weak_ref_get(request)) {
-        auto *parent = gtk_widget_get_toplevel(GTK_WIDGET(button));
-        if (error != nullptr && GTK_IS_WINDOW(parent)) {
-            auto *dialog = gtk_message_dialog_new(GTK_WINDOW(parent), GTK_DIALOG_DESTROY_WITH_PARENT,
-                GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "%s", "无法打开 GNOME 面板设置");
-            gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", error->message);
-            g_signal_connect_swapped(dialog, "response", G_CALLBACK(gtk_widget_destroy), dialog);
-            gtk_widget_show(dialog);
-        }
-        g_object_unref(button);
-    }
-    g_clear_error(&error);
-    g_weak_ref_clear(request);
-    delete request;
-}
-
-void openPanelPreferences(GtkButton *button, gpointer) {
-    auto *request = new GWeakRef;
-    g_weak_ref_init(request, button);
-    g_bus_get(G_BUS_TYPE_SESSION, nullptr, +[](GObject *, GAsyncResult *result, gpointer data) {
-        GError *error = nullptr;
-        auto *connection = g_bus_get_finish(result, &error);
-        auto *pending = static_cast<GWeakRef *>(data);
-        if (connection == nullptr) {
-            finishPanelPreferences(pending, error);
-            return;
-        }
-        g_dbus_connection_call(connection, "org.gnome.Shell.Extensions",
-            "/org/gnome/Shell/Extensions", "org.gnome.Shell.Extensions", "OpenExtensionPrefs",
-            g_variant_new("(ss@a{sv})", "modernime-panel@sunshine134679.github.io", "",
-                          g_variant_new_array(G_VARIANT_TYPE("{sv}"), nullptr, 0)),
-            nullptr, G_DBUS_CALL_FLAGS_NONE, 5000, nullptr,
-            +[](GObject *source, GAsyncResult *reply, gpointer state) {
-                GError *callError = nullptr;
-                auto *value = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), reply, &callError);
-                if (value != nullptr) g_variant_unref(value);
-                finishPanelPreferences(static_cast<GWeakRef *>(state), callError);
-            }, pending);
-        g_object_unref(connection);
-    }, request);
-}
-
 double previewMix(double from, double to, double progress) {
     return from + (to - from) * progress;
 }
@@ -445,7 +400,7 @@ private:
 
         setSettingsFocusChain(
             page, {sandboxTrigger, previewBackdropButtons[0], previewBackdropButtons[1],
-                   previewBackdropButtons[2], previewExample, nativePanelSettings,
+                   previewBackdropButtons[2], previewExample,
                    clientTheme, syncCandidateTheme, candidateThemeGrid,
                    candidateShapes[0], candidateShapes[1], candidateShapes[2],
                    candidateStyles[0], candidateStyles[1], candidateStyles[2],
@@ -644,17 +599,6 @@ private:
         gtk_widget_set_no_show_all(definitionPreview, TRUE);
         gtk_box_pack_start(GTK_BOX(previewCard), definitionPreview, FALSE, FALSE, 0);
 
-        if (g_strcmp0(g_getenv("XDG_SESSION_TYPE"), "wayland") == 0 ||
-            g_getenv("WAYLAND_DISPLAY") != nullptr) {
-            const auto *desktop = g_getenv("XDG_CURRENT_DESKTOP");
-            if (desktop != nullptr && std::string_view(desktop).find("GNOME") != std::string_view::npos) {
-                nativePanelSettings = gtk_button_new_with_label("面板设置");
-                addStyleClass(nativePanelSettings, "modernime-subpage-btn");
-                setTarget(nativePanelSettings, "native-panel-settings");
-                g_signal_connect(nativePanelSettings, "clicked", G_CALLBACK(openPanelPreferences), nullptr);
-                gtk_box_pack_start(GTK_BOX(header), nativePanelSettings, FALSE, FALSE, 0);
-            }
-        }
     }
 
     // Keep the mark's allocation so the caption does not jump. Whole-widget
@@ -806,7 +750,7 @@ private:
         candidateFontSize = gtk_spin_button_new_with_range(
             core::kMinimumCandidateFontSize, core::kMaximumCandidateFontSize, 1.0);
         gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(candidateFontSize), TRUE);
-        gtk_widget_set_tooltip_text(candidateFontSize, "候选字号，14–28 pt");
+        gtk_widget_set_tooltip_text(candidateFontSize, "候选字号，14–28 px");
         gtk_entry_set_width_chars(GTK_ENTRY(candidateFontSize), 2);
         setTarget(candidateFontSize, "candidate-font-size");
         gtk_box_pack_start(GTK_BOX(fontControl), candidateFontSize, FALSE, FALSE, 0);
@@ -1214,7 +1158,6 @@ private:
     std::array<GtkWidget *, 3> previewBackdropButtons{};
     GtkWidget *compositionLabel = nullptr;
     GtkWidget *letterOpening = nullptr;
-    GtkWidget *nativePanelSettings = nullptr;
     ui::CandidateBarMetrics metrics;
     ui::CandidateBarLayout previewLayout;
     ui::RenderStyle renderStyle;

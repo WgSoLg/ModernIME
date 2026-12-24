@@ -11,7 +11,6 @@
 #include <gtk/gtk.h>
 
 #include <algorithm>
-#include <cstdlib>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -706,21 +705,39 @@ private:
         auto *toplevel = gtk_widget_get_toplevel(page);
         GtkWindow *parentWindow = GTK_IS_WINDOW(toplevel) ? GTK_WINDOW(toplevel) : nullptr;
         GError *error = nullptr;
-        bool launched = gtk_show_uri_on_window(parentWindow, url.c_str(), GDK_CURRENT_TIME, &error);
-        if (!launched) {
-            if (error != nullptr) {
-                g_warning("[ModernIME Updates] gtk_show_uri error: %s, falling back to xdg-open", error->message);
-                g_clear_error(&error);
-            }
-            gchar *quoted = g_shell_quote(url.c_str());
-            std::string cmd = std::string("xdg-open ") + quoted + " >/dev/null 2>&1 &";
-            g_free(quoted);
-            const auto rc = std::system(cmd.c_str());
-            (void)rc;
+        if (gtk_show_uri_on_window(parentWindow, url.c_str(), GDK_CURRENT_TIME, &error)) {
+            if (notify) notify("已请求在浏览器中打开软件源页面");
+            return;
         }
-        if (notify) {
-            notify("已在浏览器中打开软件源页面");
+
+        if (error != nullptr) {
+            g_warning("[ModernIME Updates] gtk_show_uri error: %s, falling back to xdg-open", error->message);
+            g_clear_error(&error);
         }
+        // Preserve the original fallback, but check its outcome asynchronously
+        // instead of reporting success before the launcher has even run.
+        auto *launcher = g_subprocess_new(
+            static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE),
+            &error, "xdg-open", url.c_str(), nullptr);
+        if (launcher == nullptr) {
+            g_clear_error(&error);
+            if (notify) notify("无法打开软件源页面，请检查默认浏览器后重试。");
+            return;
+        }
+        g_subprocess_wait_check_async(launcher, nullptr,
+            +[](GObject *source, GAsyncResult *result, gpointer data) {
+                std::unique_ptr<SharedLifetime> pending(static_cast<SharedLifetime *>(data));
+                GError *launchError = nullptr;
+                const bool success = g_subprocess_wait_check_finish(
+                    G_SUBPROCESS(source), result, &launchError);
+                g_clear_error(&launchError);
+                (*pending)->withOwner([success](Impl &owner) {
+                    if (owner.notify) owner.notify(success
+                        ? "已请求在浏览器中打开软件源页面"
+                        : "无法打开软件源页面，请检查默认浏览器后重试。");
+                });
+            }, new SharedLifetime(state));
+        g_object_unref(launcher);
     }
 
     enum class NativePhase { None, Downloading, Ready, Installing, Installed };

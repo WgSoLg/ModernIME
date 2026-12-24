@@ -1,5 +1,6 @@
 #include "modernime/settings/page_registry.h"
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
@@ -150,7 +151,7 @@ constexpr std::array kSearchEntries{
     SettingsSearchEntry{SettingsPageId::Candidates, "sync-candidate-theme", "候选栏单独配色",
                         "关闭时，候选栏随皮肤变化。", "sync candidate theme 联动 跟随 界面主题 候选配色跟随界面主题"},
     SettingsSearchEntry{SettingsPageId::Candidates, "candidate-font-size", "候选字号大小",
-                        "设置候选窗显示的文字大小（14 ~ 28 pt）", "candidate font size 字号 大小"},
+                        "设置候选窗显示的文字大小（14 ~ 28 px）", "candidate font size 字号 大小"},
     SettingsSearchEntry{SettingsPageId::Candidates, "candidate-font-family", "候选字体",
                         "选择系统中已安装的字体", "candidate font family 字体"},
     SettingsSearchEntry{SettingsPageId::Candidates, "candidate-theme", "候选栏配色",
@@ -305,7 +306,32 @@ std::vector<SettingsSearchEntry> searchSettings(std::string_view query) {
                       titleSubstring.end());
     exactTitle.insert(exactTitle.end(), descriptionOrKeywordSubstring.begin(),
                       descriptionOrKeywordSubstring.end());
-    return exactTitle;
+    // Historical names remain searchable, but do not appear as additional
+    // destinations when they resolve to the same setting or current page.
+    std::vector<SettingsSearchEntry> results;
+    for (auto entry : exactTitle) {
+        if (entry.target.empty()) {
+            if (entry.page == SettingsPageId::Learning) {
+                // Learning is a distinct subpage of Dictionary, not a duplicate.
+                entry.title = "学习记录";
+                entry.description = "查看、忘记或清空已记住的选词偏好";
+            } else {
+                entry.page = settingsNavigationOwner(entry.page);
+                const auto navigation = std::find_if(kNavigation.begin(), kNavigation.end(),
+                    [&](const auto &page) { return page.id == entry.page; });
+                if (navigation != kNavigation.end()) {
+                    entry.title = navigation->title;
+                    entry.description = navigation->subtitle;
+                }
+            }
+        }
+        if (std::none_of(results.begin(), results.end(), [&](const auto &item) {
+                return item.page == entry.page && item.target == entry.target;
+            })) {
+            results.push_back(entry);
+        }
+    }
+    return results;
 }
 
 std::optional<SettingsPageId> parseSettingsPage(std::string_view name) {

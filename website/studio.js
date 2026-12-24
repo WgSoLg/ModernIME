@@ -98,7 +98,7 @@
       highlight: palette.highlight, 'highlight-ink': palette.highlightInk, 'index-alpha': palette.indexAlpha,
       border: palette.border, canvas: palette.canvas, paper: palette.paper,
       'control-accent': palette.dark ? '#44474f' : palette.accent,
-      'font-size': `${state.fontSize}pt`,
+      'font-size': `${state.fontSize}px`,
       'number-size': `${Math.max(10, state.fontSize - 4)}px`,
       'preedit-size': `${Math.max(12, state.fontSize - 2)}px`,
       'panel-radius': { rounded: '12px', square: '4px', capsule: '999px' }[state.shape],
@@ -114,11 +114,11 @@
     document.querySelectorAll('[data-shape]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.shape === state.shape)));
     document.querySelectorAll('[data-spacing]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.spacing === state.spacing)));
     document.querySelector('#studio-font-size').value = state.fontSize;
-    document.querySelector('#studio-font-value').value = state.fontSize + ' pt';
+    document.querySelector('#studio-font-value').value = state.fontSize + ' px';
     document.querySelector('#studio-width').value = state.pageSize;
     document.querySelector('#studio-width-value').value = state.pageSize + ' 个单字';
     document.querySelector('#studio-current-theme').textContent = palette.name;
-    document.querySelector('#studio-selection-summary').textContent = `${palette.name}，${shapeLabels[state.shape]}轮廓，${state.fontSize} pt，${spacingLabels[state.spacing]}间距，${state.pageSize} 个单字栏宽。`;
+    document.querySelector('#studio-selection-summary').textContent = `${palette.name}，${shapeLabels[state.shape]}轮廓，${state.fontSize} px，${spacingLabels[state.spacing]}间距，${state.pageSize} 个单字栏宽。`;
     document.querySelector('#studio-config').textContent = settingsSnippet();
     if (persist) {
       try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch { /* No text content is persisted. */ }

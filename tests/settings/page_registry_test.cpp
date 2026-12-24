@@ -1,5 +1,6 @@
 #include "modernime/settings/page_registry.h"
 
+#include <algorithm>
 #include <cassert>
 #include <array>
 #include <string_view>
@@ -47,9 +48,26 @@ int main() {
     for (std::size_t index = 0; index < pageTitles.size(); ++index) {
         const auto matches = searchSettings(pageTitles[index]);
         assert(!matches.empty());
-        assert(matches.front().page == pages[index].id);
-        assert(matches.front().title == pageTitles[index]);
+        const auto originalPage = pages[index].id;
+        const auto visiblePage = originalPage == SettingsPageId::Learning
+            ? originalPage : settingsNavigationOwner(originalPage);
+        assert(matches.front().page == visiblePage);
+        constexpr std::array currentTitles{"输入", "输入", "外观", "词库与短语", "剪贴板",
+                                           "学习记录", "关于与更新", "维护", "快捷键"};
+        assert(matches.front().title == currentTitles[index]);
     }
+
+    // Broad queries must not show obsolete navigation names as extra results.
+    for (const auto *query : {"input", "外观", "我的词语"}) {
+        const auto matches = searchSettings(query);
+        for (auto i = matches.begin(); i != matches.end(); ++i) {
+            assert(std::none_of(i + 1, matches.end(), [&](const auto &entry) {
+                return i->page == entry.page && i->target == entry.target;
+            }));
+        }
+    }
+    assert(searchSettings("候选与外观").front().title == "外观");
+    assert(searchSettings("智能学习").front().page == SettingsPageId::Learning);
 
     for (const auto *query : {"英文", "释义", "翻译"}) {
         const auto matches = searchSettings(query);
