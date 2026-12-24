@@ -1,16 +1,16 @@
 Package: modernime
-Version: 0.2.24
+Version: 0.2.25
 Architecture: amd64
 Maintainer: ModernIME Maintainers <WgSoLg@users.noreply.github.com>
-Installed-Size: 83298
-Depends: fcitx5 (>= 5.0.14), libime-bin (>= 1.0.11) | libimecore0 (>= 1.0.11) | libimecore0t64 (>= 1.0.11), libgtk-3-0 (>= 3.24.0) | libgtk-3-0t64 (>= 3.24.0), libpango-1.0-0 (>= 1.44.0), libcairo2 (>= 1.16.0), libsqlite3-0 (>= 3.31.0), liblmdb0 (>= 0.9.24), python3 (>= 3.10), coreutils, ca-certificates, libc-bin, libatk1.0-0t64 (>= 1.12.4), libc6 (>= 2.38), libcairo2 (>= 1.14.0), libfcitx5core7 (>= 5.1.19), libfcitx5utils2 (>= 5.1.19), libgcc-s1 (>= 3.0), libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0t64 (>= 2.80.0), libgtk-3-0t64 (>= 3.23.0), libimecore0 (>= 1.1.14), libimepinyin0 (>= 1.1.14), liblmdb0 (>= 0.9.17), libpango-1.0-0 (>= 1.50.3), libpangocairo-1.0-0 (>= 1.14.0), libsqlite3-0 (>= 3.6.11), libstdc++6 (>= 14)
+Installed-Size: 83405
+Depends: fcitx5 (>= 5.0.14), libime-bin (>= 1.0.11) | libimecore0 (>= 1.0.11) | libimecore0t64 (>= 1.0.11), libgtk-3-0 (>= 3.24.0) | libgtk-3-0t64 (>= 3.24.0), libpango-1.0-0 (>= 1.44.0), libcairo2 (>= 1.16.0), libsqlite3-0 (>= 3.31.0), liblmdb0 (>= 0.9.24), python3 (>= 3.10), coreutils, ca-certificates, libc-bin, libatk1.0-0t64 (>= 1.12.4), libc6 (>= 2.38), libcairo2 (>= 1.14.0), libfcitx5config6 (>= 5.1.19), libfcitx5core7 (>= 5.1.19), libfcitx5utils2 (>= 5.1.19), libgcc-s1 (>= 3.0), libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0t64 (>= 2.80.0), libgtk-3-0t64 (>= 3.23.0), libimecore0 (>= 1.1.14), libimepinyin0 (>= 1.1.14), liblmdb0 (>= 0.9.17), libpango-1.0-0 (>= 1.50.3), libpangocairo-1.0-0 (>= 1.14.0), libsqlite3-0 (>= 3.6.11), libstdc++6 (>= 14)
 Recommends: fcitx5-chinese-addons, libime-data, libime-data-language-model
 Suggests: fcitx5-config-qt
-Filename: pool/resolute/main/m/modernime/modernime_0.2.24_amd64.deb
-Size: 64813516
-MD5sum: 23bb15846ea732433eec349c92e3ed3b
-SHA1: 413a2f6109e1476595152a3d2a112907b044fd45
-SHA256: dd47ed788ed94a3b672db79ef9d89416807fda524bbd56e087992ef123f8bedd
+Filename: pool/resolute/main/m/modernime/modernime_0.2.25_amd64.deb
+Size: 64862016
+MD5sum: 5aa9dd9a520f7a4a47a09ba1e57a94cb
+SHA1: 8a9c8a18e91911098adf21b4985df4b527f58814
+SHA256: eea9957f590d1963eebcc19e4d6e14dd0480ffb942304d170eae16ecf5708aba
 Section: utils
 Priority: optional
 Homepage: https://github.com/WgSoLg/ModernIME

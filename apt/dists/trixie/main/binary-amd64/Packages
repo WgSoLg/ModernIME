@@ -1,16 +1,16 @@
 Package: modernime
-Version: 0.2.24
+Version: 0.2.25
 Architecture: amd64
 Maintainer: ModernIME Maintainers <WgSoLg@users.noreply.github.com>
-Installed-Size: 61227
-Depends: fcitx5 (>= 5.0.14), libime-bin (>= 1.0.11) | libimecore0 (>= 1.0.11) | libimecore0t64 (>= 1.0.11), libgtk-3-0 (>= 3.24.0) | libgtk-3-0t64 (>= 3.24.0), libpango-1.0-0 (>= 1.44.0), libcairo2 (>= 1.16.0), libsqlite3-0 (>= 3.31.0), liblmdb0 (>= 0.9.24), python3 (>= 3.10), coreutils, ca-certificates, libc-bin, libatk1.0-0t64 (>= 1.12.4), libc6 (>= 2.38), libcairo2 (>= 1.14.0), libfcitx5core7 (>= 5.1.12), libfcitx5utils2 (>= 5.1.12), libgcc-s1 (>= 3.0), libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0t64 (>= 2.80.0), libgtk-3-0t64 (>= 3.23.0), libimecore0 (>= 1.1.10+dict20250327), libimepinyin0 (>= 1.1.10+dict20250327), liblmdb0 (>= 0.9.17), libpango-1.0-0 (>= 1.50.3), libpangocairo-1.0-0 (>= 1.14.0), libsqlite3-0 (>= 3.6.11), libstdc++6 (>= 14)
+Installed-Size: 61340
+Depends: fcitx5 (>= 5.0.14), libime-bin (>= 1.0.11) | libimecore0 (>= 1.0.11) | libimecore0t64 (>= 1.0.11), libgtk-3-0 (>= 3.24.0) | libgtk-3-0t64 (>= 3.24.0), libpango-1.0-0 (>= 1.44.0), libcairo2 (>= 1.16.0), libsqlite3-0 (>= 3.31.0), liblmdb0 (>= 0.9.24), python3 (>= 3.10), coreutils, ca-certificates, libc-bin, libatk1.0-0t64 (>= 1.12.4), libc6 (>= 2.38), libcairo2 (>= 1.14.0), libfcitx5config6 (>= 5.1.12), libfcitx5core7 (>= 5.1.12), libfcitx5utils2 (>= 5.1.12), libgcc-s1 (>= 3.0), libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0t64 (>= 2.80.0), libgtk-3-0t64 (>= 3.23.0), libimecore0 (>= 1.1.10+dict20250327), libimepinyin0 (>= 1.1.10+dict20250327), liblmdb0 (>= 0.9.17), libpango-1.0-0 (>= 1.50.3), libpangocairo-1.0-0 (>= 1.14.0), libsqlite3-0 (>= 3.6.11), libstdc++6 (>= 14)
 Recommends: fcitx5-chinese-addons, libime-data, libime-data-language-model
 Suggests: fcitx5-config-qt
-Filename: pool/trixie/main/m/modernime/modernime_0.2.24_amd64.deb
-Size: 46118886
-MD5sum: bcc1d469ad916fbbb893324e976cd3b1
-SHA1: 8fa09e81eb0c654965fd09eec94691eb29441d93
-SHA256: 8737c757a8b6a1785867d84c3c2d01f3b084e7764e6b43a69eb703de81727967
+Filename: pool/trixie/main/m/modernime/modernime_0.2.25_amd64.deb
+Size: 46165744
+MD5sum: 9d9efc1bbe58f58798874083d51ad127
+SHA1: 9ea2ece87dbc1bb5d7a5a7e8e50d0c756f5ccb0e
+SHA256: 803099f60632a3a1c2e6ca7bf25411a0d9a014501bf20ce7b01632a4742448aa
 Section: utils
 Priority: optional
 Homepage: https://github.com/WgSoLg/ModernIME
