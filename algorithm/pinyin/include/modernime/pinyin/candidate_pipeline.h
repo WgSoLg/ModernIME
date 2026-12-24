@@ -41,7 +41,7 @@ CandidatePipelineResult buildCandidatePipeline(
     std::string_view contextBefore = {},
     std::string_view contextAfter = {},
     const std::vector<std::string> &previousOrder = {},
-    const libime::PinyinContext *typoContext = nullptr,
+    libime::PinyinContext *typoContext = nullptr,
     const RecentChoices *recentChoices = nullptr,
     // 容错变体上下文（2026-10-24 容错专项）：由 rhymeVariantInput 派生的近音
     // 变体解码（如 kazhu -> kazhe）。变体候选扣除 2.0 解码分，作为低位补充

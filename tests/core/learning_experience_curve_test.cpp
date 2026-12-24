@@ -1,4 +1,5 @@
 #include "modernime/core/learning_store.h"
+#include "modernime/core/pinyin_match.h"
 #include "modernime/fcitx5/engine.h"
 #include "modernime/pinyin/pinyin_candidate_provider.h"
 #include "modernime/pinyin/pinyin_shared_resources.h"
@@ -583,5 +584,128 @@ TEST_F(LearningExperienceCurve, MaturePreferencesKeepOriginalThresholdsInBothDir
         }
     }
 }
+
+TEST_F(LearningExperienceCurve, MatureWholePhraseRecallsUniqueTranspositionAfterNormalSelections) {
+    struct Phrase {
+        std::string correct, typo, target;
+    };
+    // One path is lattice-only, the other is handled by legacy normalization.
+    // Neither is a manually seeded word or a persisted misspelled alias.
+    const std::array<Phrase, 2> phrases{{
+        {"wohaoxiangwanyuanshen", "wohoaxiangwanyuanshen", "我好想玩原神"},
+        {"rangwoquyushentang", "ragnwoquyushentang", "让我去御神堂"}}};
+
+    for (const bool lmdb : {false, true}) {
+        for (const auto &phrase : phrases) {
+            SCOPED_TRACE(phrase.correct + (lmdb ? " LMDB" : " SQLite"));
+            const auto data = paths("whole-word-" + phrase.correct, lmdb);
+            const auto findPosition = [&](const core::CandidatePage &page) -> std::size_t {
+                const auto index = rank(page, phrase.target);
+                return index == page.items.size() ? core::CandidatePage::kCursorAtEnd : index;
+            };
+            std::size_t coldTypoRank = core::CandidatePage::kCursorAtEnd;
+            {
+                pinyin::PinyinCandidateProvider provider(data);
+                CurveHost host;
+                Controller controller(host, &provider);
+                type(controller, phrase.typo);
+                coldTypoRank = findPosition(controller.page());
+                controller.reset();
+
+                for (int count = 1; count <= 5; ++count) {
+                    type(controller, phrase.correct);
+                    // The first real submission may require several partial
+                    // selections. Always choose only a matching, consumed prefix.
+                    std::string committed;
+                    while (!controller.page().rawInput.empty()) {
+                        const auto &page = controller.page();
+                        const auto remaining = std::string_view(phrase.target).substr(committed.size());
+                        std::size_t best = page.items.size();
+                        std::size_t bytes = 0;
+                        for (std::size_t index = 0; index < page.items.size(); ++index) {
+                            const auto id = core::candidateIdentity(page.items[index], page);
+                            if (id.text.empty() || !remaining.starts_with(id.text) ||
+                                id.consumedInputBytes <= bytes ||
+                                id.consumedInputBytes > page.rawInput.size() ||
+                                core::PinyinMatchPolicy::canonical(id.fullPinyin) !=
+                                    page.rawInput.substr(0, id.consumedInputBytes)) continue;
+                            best = index;
+                            bytes = id.consumedInputBytes;
+                        }
+                        ASSERT_LT(best, page.items.size());
+                        const auto rawSize = page.rawInput.size();
+                        choose(controller, best, true);
+                        committed += host.committed;
+                        ASSERT_LT(controller.page().rawInput.size(), rawSize);
+                    }
+                    ASSERT_EQ(committed, phrase.target);
+                    ASSERT_TRUE(provider.flush());
+                    persistedFrequency(data, phrase.target, phrase.correct, count);
+
+                    if (count == 1 || count == 3 || count == 5) {
+                        type(controller, phrase.correct);
+                        ASSERT_FALSE(controller.page().items.empty());
+                        EXPECT_EQ(controller.page().items.front().text, phrase.target);
+                        controller.reset();
+                        type(controller, phrase.typo);
+                        if (count == 1 && coldTypoRank == core::CandidatePage::kCursorAtEnd) {
+                            EXPECT_EQ(findPosition(controller.page()), coldTypoRank);
+                        } else if (count >= 3) {
+                            EXPECT_EQ(findPosition(controller.page()), 0U);
+                        }
+                        controller.reset();
+                    }
+                }
+            }
+            {
+                pinyin::PinyinCandidateProvider provider(data);
+                CurveHost host;
+                Controller controller(host, &provider);
+                type(controller, phrase.typo);
+                ASSERT_EQ(findPosition(controller.page()), 0U);
+                const auto id = core::candidateIdentity(controller.page().items.front(), controller.page());
+                EXPECT_EQ(core::PinyinMatchPolicy::canonical(id.fullPinyin), phrase.correct);
+                EXPECT_EQ(id.consumedInputBytes, phrase.typo.size());
+                controller.reset();
+
+                controller.setSensitive(true);
+                type(controller, phrase.typo);
+                EXPECT_EQ(findPosition(controller.page()), coldTypoRank);
+                controller.reset();
+                controller.setSensitive(false);
+                provider.setLearningEnabled(false);
+                type(controller, phrase.typo);
+                EXPECT_EQ(findPosition(controller.page()), coldTypoRank);
+                controller.reset();
+                provider.setLearningEnabled(true);
+
+                type(controller, phrase.typo);
+                ASSERT_EQ(findPosition(controller.page()), 0U);
+                choose(controller, 0, true);
+                EXPECT_EQ(host.committed, phrase.target);
+                EXPECT_TRUE(controller.page().rawInput.empty());
+                ASSERT_TRUE(provider.flush());
+                persistedFrequency(data, phrase.target, phrase.correct, 6);
+                core::LearningStore reader(data.learningStore);
+                ASSERT_TRUE(reader.openReadOnly());
+                EXPECT_FALSE(reader.snapshot()->hasPositiveFrequency(phrase.target, phrase.typo));
+                type(controller, phrase.typo);
+                ASSERT_EQ(findPosition(controller.page()), 0U);
+                ASSERT_TRUE(controller.removeCurrent());
+                ASSERT_TRUE(provider.flush());
+                controller.reset();
+            }
+            pinyin::PinyinCandidateProvider reopened(data);
+            CurveHost host;
+            Controller controller(host, &reopened);
+            for (const auto &input : {phrase.correct, phrase.typo}) {
+                type(controller, input);
+                EXPECT_EQ(findPosition(controller.page()), core::CandidatePage::kCursorAtEnd);
+                controller.reset();
+            }
+        }
+    }
+}
+
 } // namespace
 #endif

@@ -18,18 +18,27 @@ using modernime::core::LearningSnapshot;
 struct Host final : modernime::fcitx5::EngineHost {
     void publishPage(const modernime::core::CandidatePage &) override {}
     void commit(std::string_view text) override { committed = text; }
+    std::optional<modernime::fcitx5::TextEditContext> editContext;
+    std::optional<modernime::fcitx5::TextEditContext> textEditContext() const override { return editContext; }
+    bool replaceSurrounding(std::string_view, std::string_view, std::string_view) override {
+        ++replacementCalls;
+        return true;
+    }
+    int replacementCalls = 0;
     std::string committed;
 };
 
 class PersonalizationControllerRegression : public testing::Test {
 protected:
+    virtual std::string learningFilename() const { return "learning.sqlite3"; }
     void SetUp() override {
         std::string pattern = (std::filesystem::temp_directory_path() /
                                "modernime-controller-XXXXXX").string();
         ASSERT_NE(mkdtemp(pattern.data()), nullptr);
         root = pattern;
         modernime::pinyin::PinyinDataPaths paths;
-        paths.learningStore = (root / "learning.sqlite3").string();
+        paths.learningStore = (root / learningFilename()).string();
+        paths.userDictionary = (root / "user.dict").string();
         provider = std::make_unique<modernime::pinyin::PinyinCandidateProvider>(paths);
         controller = std::make_unique<modernime::fcitx5::ModernIMEController>(host, provider.get());
     }
@@ -53,7 +62,7 @@ protected:
     }
     std::shared_ptr<const LearningSnapshot> snapshot() {
         EXPECT_TRUE(provider->flush());
-        modernime::core::LearningStore store(root / "learning.sqlite3");
+        modernime::core::LearningStore store(root / learningFilename());
         EXPECT_TRUE(store.openReadOnly());
         return store.snapshot();
     }
@@ -62,6 +71,262 @@ protected:
     std::unique_ptr<modernime::pinyin::PinyinCandidateProvider> provider;
     std::unique_ptr<modernime::fcitx5::ModernIMEController> controller;
 };
+
+
+class LearningEditControllerRegression : public PersonalizationControllerRegression,
+                                         public testing::WithParamInterface<const char *> {
+protected:
+    std::string learningFilename() const override { return GetParam(); }
+
+    void unavailableContext() {
+        controller->setContext("", "", modernime::fcitx5::ContextAvailability::Unavailable);
+    }
+
+    void backspaceTwice() {
+        EXPECT_FALSE(controller->handle({KeyKind::Backspace, 0, 0}));
+        EXPECT_FALSE(controller->handle({KeyKind::Backspace, 0, 0}));
+    }
+
+    void document(std::string before, std::string after = "") {
+        std::size_t cursor = 0;
+        for (unsigned char ch : before) if ((ch & 0xc0) != 0x80) ++cursor;
+        host.editContext = modernime::fcitx5::TextEditContext{before, after, cursor};
+        controller->setContext(std::move(before), std::move(after));
+    }
+
+    void rawEnter(std::string_view text) {
+        type(text);
+        ASSERT_TRUE(controller->handle({KeyKind::Enter, 0, 0}));
+        ASSERT_EQ(host.committed, text);
+    }
+
+    void deleteAsciiWord(std::string text, std::string prefix = "", std::string suffix = "") {
+        document(prefix + text, suffix);
+        while (!text.empty()) {
+            EXPECT_FALSE(controller->handle({KeyKind::Backspace, 0, 0}));
+            text.pop_back();
+            document(prefix + text, suffix);
+        }
+    }
+
+    void expectFeedback(std::string_view word, std::string_view pinyin, int feedback) {
+        const auto state = snapshot();
+        const auto *entry = state->entry(word, pinyin, "", "");
+        ASSERT_NE(entry, nullptr);
+        EXPECT_EQ(entry->negativeFeedback, feedback);
+    }
+};
+
+TEST_P(LearningEditControllerRegression, LearningDisableDiscardsPendingTerminalFeedback) {
+    unavailableContext();
+    commit("ceshi", "侧室");
+    modernime::fcitx5::ControllerOptions options;
+    options.learningEnabled = false;
+    controller->setOptions(options);
+    options.learningEnabled = true;
+    controller->setOptions(options);
+    backspaceTwice();
+    expectFeedback("侧室", "ceshi", 0);
+
+    // New selections after reenabling still support normal terminal feedback.
+    commit("ceshi", "侧室");
+    backspaceTwice();
+    expectFeedback("侧室", "ceshi", 1);
+}
+
+TEST_P(LearningEditControllerRegression, FocusedHostResetDiscardsPendingTerminalFeedback) {
+    unavailableContext();
+    commit("ceshi", "侧室");
+    // GTK-style reset: keep existing pairing behavior, but old feedback may
+    // not be attributed to unrelated backspaces after the host resets editing.
+    controller->resetPreedit();
+    unavailableContext();
+    backspaceTwice();
+    expectFeedback("侧室", "ceshi", 0);
+
+    commit("ceshi", "侧室");
+    backspaceTwice();
+    expectFeedback("侧室", "ceshi", 1);
+}
+
+TEST_P(LearningEditControllerRegression, SensitiveAndFocusTransitionsDoNotRetainTerminalFeedback) {
+    unavailableContext();
+    commit("ceshi", "侧室");
+    controller->setSensitive(true);
+    backspaceTwice();
+    controller->setSensitive(false);
+    unavailableContext();
+    backspaceTwice();
+    expectFeedback("侧室", "ceshi", 0);
+
+    commit("ceshi", "侧室");
+    controller->reset();
+    unavailableContext();
+    backspaceTwice();
+    expectFeedback("侧室", "ceshi", 0);
+
+    commit("ceshi", "侧室");
+    backspaceTwice();
+    expectFeedback("侧室", "ceshi", 1);
+}
+
+
+TEST_P(LearningEditControllerRegression, RawEnglishFullDeletionInValidDocumentRecordsFeedback) {
+    document("前", "后");
+    rawEnter("frontened");
+    document("前frontened", "后");
+    auto state = snapshot();
+    const auto *word = state->entry("frontened", "frontened", "前", "后");
+    ASSERT_NE(word, nullptr);
+    EXPECT_EQ(word->frequency, 1);
+    // Raw Enter does not own an explicit Ctrl+Shift+Backspace undo. Normal
+    // application deletion is independent of that composition-restoring action.
+    EXPECT_FALSE(controller->handle({KeyKind::UndoCommit, 0, 0}));
+    EXPECT_EQ(host.replacementCalls, 0);
+    const auto selectedAt = word->lastSelectedMs;
+    deleteAsciiWord("frontened", "前", "后");
+    expectFeedback("frontened", "frontened", 1);
+    state = snapshot();
+    EXPECT_LT(state->boostAt("frontened", "frontened", selectedAt), 0.0);
+    EXPECT_EQ(state->contextBoost("frontened", "frontened", "前", "后",
+                                  selectedAt), 0.0);
+}
+
+TEST_P(LearningEditControllerRegression, RawEnglishPartialDeletionDoesNotPunishOrLearnFragment) {
+    document("");
+    rawEnter("frontened");
+    document("frontened");
+    EXPECT_FALSE(controller->handle({KeyKind::Backspace, 0, 0}));
+    document("frontene");
+    type("d");
+    expectFeedback("frontened", "frontened", 0);
+    const auto state = snapshot();
+    EXPECT_FALSE(state->hasPositiveFrequency("frontene", "frontened"));
+    EXPECT_FALSE(state->hasPositiveFrequency("frontene", "frontene"));
+}
+
+TEST_P(LearningEditControllerRegression, RawEnglishSelectionAndUnrelatedDocumentDoNotPunish) {
+    document("left", "right");
+    rawEnter("frontened");
+    document("leftfrontened", "right");
+    // Moving the caret through the committed word or replacing it with
+    // unrelated document text does not prove deletion of the tracked word.
+    document("leftfront", "enedright");
+    document("left", "frontenedright");
+    document("leftreplacement", "right");
+    type("n");
+    const auto state = snapshot();
+    const auto *word = state->entry("frontened", "frontened", "left", "right");
+    ASSERT_NE(word, nullptr);
+    EXPECT_EQ(word->negativeFeedback, 0);
+    const auto *generic = state->entry("frontened", "frontened", "", "");
+    EXPECT_TRUE(generic == nullptr || generic->negativeFeedback == 0);
+}
+
+TEST_P(LearningEditControllerRegression, RawEnglishPrivacyAndPinyinPolicyDoNotCreateFeedback) {
+    document("");
+    rawEnter("nihao");
+    deleteAsciiWord("nihao");
+    EXPECT_FALSE(snapshot()->hasPositiveFrequency("nihao", "nihao"));
+    EXPECT_EQ(snapshot()->entry("nihao", "nihao", "", ""), nullptr);
+
+    modernime::fcitx5::ControllerOptions options;
+    options.learningEnabled = false;
+    controller->setOptions(options);
+    rawEnter("frontened");
+    options.learningEnabled = true;
+    controller->setOptions(options);
+    deleteAsciiWord("frontened");
+    EXPECT_EQ(snapshot()->entry("frontened", "frontened", "", ""), nullptr);
+
+    controller->setSensitive(true);
+    rawEnter("frontend");
+    controller->setSensitive(false);
+    deleteAsciiWord("frontend");
+    EXPECT_EQ(snapshot()->entry("frontend", "frontend", "", ""), nullptr);
+}
+
+TEST_P(LearningEditControllerRegression, RawEnglishTerminalAndFocusKeepExistingBoundaries) {
+    unavailableContext();
+    rawEnter("frontened");
+    for (int i = 0; i < 9; ++i) {
+        EXPECT_FALSE(controller->handle({KeyKind::Backspace, 0, 0}));
+    }
+    expectFeedback("frontened", "frontened", 1);
+
+    controller->reset();
+    document("");
+    rawEnter("backened");
+    document("backened");
+    controller->reset();
+    document("");
+    type("n");
+    expectFeedback("backened", "backened", 0);
+    expectFeedback("frontened", "frontened", 1);
+}
+
+
+TEST_P(LearningEditControllerRegression, RawEnglishForwardAndMixedEdgeDeletionRecordsFeedback) {
+    document("left", "right");
+    rawEnter("frontened");
+    document("leftfrontened", "right");
+    document("left", "frontenedright");
+    EXPECT_FALSE(controller->handle({KeyKind::DeleteForward, 0, 0}));
+    document("left", "rontenedright");
+    // Move to the end and remove the other edge; tracking must use the
+    // remaining text, not restore a letter the application already removed.
+    document("leftrontened", "right");
+    EXPECT_FALSE(controller->handle({KeyKind::Backspace, 0, 0}));
+    document("leftrontene", "right");
+    std::string remaining = "rontene";
+    document("left", remaining + "right");
+    while (!remaining.empty()) {
+        EXPECT_FALSE(controller->handle({KeyKind::DeleteForward, 0, 0}));
+        remaining.erase(0, 1);
+        document("left", remaining + "right");
+    }
+    expectFeedback("frontened", "frontened", 1);
+    EXPECT_FALSE(snapshot()->hasPositiveFrequency("rontene", "frontened"));
+}
+
+TEST_P(LearningEditControllerRegression, RawEnglishForwardPartialDeletionAndReplacementRemainNeutral) {
+    document("");
+    rawEnter("frontened");
+    document("frontened");
+    document("", "frontened");
+    EXPECT_FALSE(controller->handle({KeyKind::DeleteForward, 0, 0}));
+    document("", "rontened");
+    type("n");
+    expectFeedback("frontened", "frontened", 0);
+    EXPECT_FALSE(snapshot()->hasPositiveFrequency("rontened", "frontened"));
+
+    controller->reset();
+    document("");
+    rawEnter("backened");
+    document("backened");
+    document("", "backened");
+    EXPECT_FALSE(controller->handle({KeyKind::DeleteForward, 0, 0}));
+    document("", "ackened");
+    // An unrelated external edit restores an already removed character.
+    // It invalidates the edit trajectory rather than making it grow again.
+    document("", "backened");
+    document("");
+    expectFeedback("backened", "backened", 0);
+}
+
+TEST_P(LearningEditControllerRegression, RawEnglishWholeSelectionDeletionRecordsFeedback) {
+    document("left", "right");
+    rawEnter("frontened");
+    document("leftfrontened", "right");
+    document("left", "frontenedright");
+    EXPECT_FALSE(controller->handle({KeyKind::DeleteForward, 0, 0}));
+    // The host removes its whole selected word with one ordinary Delete.
+    document("left", "right");
+    expectFeedback("frontened", "frontened", 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(Stores, LearningEditControllerRegression,
+                        testing::Values("learning.sqlite3", "learning.lmdb"));
 
 TEST_F(PersonalizationControllerRegression, LongRawEnterPreservesTextWithoutEnglishLearning) {
     const std::string longPinyin = "qingbangwojianchayixiazhegedaimayoumeiyouwentiranhougaosuwo";

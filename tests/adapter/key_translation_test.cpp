@@ -1,6 +1,7 @@
 #include "modernime/fcitx5/fcitx_engine.h"
 
 #include <fcitx/surroundingtext.h>
+#include <fcitx/event.h>
 #include <fcitx-utils/keysymgen.h>
 
 #include <chrono>
@@ -183,6 +184,42 @@ int main() {
                "shift delete maps to candidate deletion");
     assertKind(FcitxKey_Delete, modernime::fcitx5::KeyKind::DeleteForward,
                "plain delete maps to forward composition deletion");
+    {
+        // Exercise the actual Fcitx frontier, not just a handcrafted Key:
+        // Fcitx normalizes Shift+Delete to plain Delete before dispatch.
+        using modernime::fcitx5::KeyKind;
+        using modernime::fcitx5::translateKey;
+        const fcitx::KeyEvent nativeShiftDelete(
+            nullptr, fcitx::Key(FcitxKey_Delete, shift, 119));
+        assertTrue(nativeShiftDelete.rawKey().check(FcitxKey_Delete, shift),
+                   "native Shift+Delete preserves its raw modifier");
+        const auto preserved = translateKey(nativeShiftDelete);
+        assertTrue(preserved && preserved->kind == KeyKind::DeleteCandidate,
+                   "native Shift+Delete retains candidate deletion after normalization");
+        const fcitx::KeyEvent nativePlainDelete(
+            nullptr, fcitx::Key(FcitxKey_Delete, fcitx::KeyStates(), 119));
+        const auto plain = translateKey(nativePlainDelete);
+        assertTrue(plain && plain->kind == KeyKind::DeleteForward,
+                   "native plain Delete still edits the composition");
+        const fcitx::KeyEvent nativeCtrlDelete(
+            nullptr, fcitx::Key(FcitxKey_Delete, ctrl, 119));
+        const auto control = translateKey(nativeCtrlDelete);
+        assertTrue(control && control->kind == KeyKind::DeleteCandidate,
+                   "native Ctrl+Delete still deletes a candidate");
+        for (const auto states : {
+                 ctrlShift,
+                 fcitx::KeyStates({fcitx::KeyState::Alt, fcitx::KeyState::Shift}),
+                 fcitx::KeyStates({fcitx::KeyState::Super, fcitx::KeyState::Shift})}) {
+            const fcitx::KeyEvent other(
+                nullptr, fcitx::Key(FcitxKey_Delete, states, 119));
+            const auto normal = translateKey(other.key());
+            const auto routed = translateKey(other);
+            assertTrue(normal.has_value() == routed.has_value() &&
+                           (!normal || normal->kind == routed->kind),
+                       "native other modifier combinations retain normalized routing");
+        }
+    }
+
     assertKind(FcitxKey_Left,
                modernime::fcitx5::KeyKind::PreviousCandidate,
                "left maps to previous candidate selection");

@@ -1,11 +1,14 @@
 #include "modernime/fcitx5/engine.h"
 #include "../core/native_pinyin_test_baseline.h"
 #include "modernime/core/learning_store.h"
+#include "modernime/core/candidate_filter.h"
 #include "modernime/pinyin/pinyin_candidate_provider.h"
+#include "modernime/pinyin/candidate_diagnostics.h"
 
 #include <cstdlib>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -289,6 +292,182 @@ void testContextModelController(const std::filesystem::path &directory) {
     std::cout << "[PASS] contextual controller and sensitive boundary\n";
 }
 
+
+void testRightContextInvalidationController(const std::filesystem::path &directory) {
+    using namespace modernime;
+    using Kind = fcitx5::KeyKind;
+    using Availability = fcitx5::ContextAvailability;
+    struct EditHost final : fcitx5::EngineHost {
+        fcitx5::TextEditContext document;
+        std::vector<std::string> commits;
+        bool exposeContext = true;
+        void publishPage(const core::CandidatePage &) override {}
+        void commit(std::string_view text) override {
+            commits.emplace_back(text);
+            document.before.append(text);
+            for (unsigned char byte : text)
+                if ((byte & 0xc0) != 0x80) ++document.cursor;
+        }
+        std::optional<fcitx5::TextEditContext> textEditContext() const override {
+            if (!exposeContext) return std::nullopt;
+            return document;
+        }
+    };
+
+    const auto fixture = directory / "right-context-invalidation";
+    std::filesystem::create_directories(fixture);
+    pinyin::PinyinDataPaths paths;
+    paths.learningStore = fixture / "isolated.sqlite3";
+    paths.userDictionary = fixture / "absent-user.txt";
+    paths.dictionaryPacks = fixture / "absent-packs";
+    paths.bundledDictionaryPacks = fixture / "absent-bundled-packs";
+    paths.extensionDictionary = MODERNIME_PINYIN_KNOWLEDGE_BUILD_BINARY;
+    paths.hotwordDictionary = MODERNIME_PINYIN_HOTWORDS_BUILD_BINARY;
+    paths.contextLanguageModel = MODERNIME_CONTEXT_MODEL_BUILD_BINARY;
+    pinyin::PinyinProviderOptions options;
+    fcitx5::ControllerOptions controllerOptions;
+    auto shared = pinyin::PinyinCandidateProvider::createSharedResources(paths, options);
+
+    const auto type = [](EditHost &host, fcitx5::ModernIMEController &controller,
+                         std::string_view before, std::string_view after) {
+        std::size_t cursor = 0;
+        for (unsigned char byte : before)
+            if ((byte & 0xc0) != 0x80) ++cursor;
+        host.document = {std::string(before), std::string(after), cursor};
+        controller.setContext(std::string(before), std::string(after));
+        for (const char c : std::string_view("shishi"))
+            assertTrue(controller.handle({Kind::Character, c, 0}), "right-context pinyin key handled");
+        assertTrue(controller.page().rawInput == "shishi", "right-context input preserved");
+    };
+    const auto requestAt = [](const core::CandidatePage &page, std::size_t index) {
+        assertTrue(index < page.items.size(), "right-context candidate exists");
+        return core::CandidateSelectionRequest{page.sessionId, page.displayGeneration, index,
+            core::candidateIdentity(page.items[index], page)};
+    };
+    const auto contextGain = [](pinyin::PinyinCandidateProvider &provider, std::string_view text) {
+        const auto *diagnostics = provider.diagnostics();
+        assertTrue(diagnostics != nullptr, "right-context diagnostics enabled");
+        for (const auto &candidate : diagnostics->scored)
+            if (candidate.text == text && candidate.consumed_input_bytes == 6)
+                return candidate.context_bonus;
+        return 0.0;
+    };
+
+    // Learn equal counts of two real homophones with distinct surrounding
+    // text, via the normal selection/commit path in independent sessions.
+    for (int repeat = 0; repeat < 3; ++repeat) {
+        for (const auto &[before, after, target] : {
+                 std::tuple{"", "方案", "实施"}, std::tuple{"", "证明", "事实"},
+                 std::tuple{"这是", "", "事实"}, std::tuple{"关于", "", "实施"}}) {
+            pinyin::PinyinCandidateProvider provider(shared, options);
+            EditHost host;
+            fcitx5::ModernIMEController controller(host, &provider, controllerOptions);
+            type(host, controller, before, after);
+            const auto request = requestAt(controller.page(), indexOf(controller.page(), target));
+            assertTrue(request.expected.consumedInputBytes == 6 &&
+                           controller.select(request) && controller.page().rawInput.empty() &&
+                           host.commits == std::vector<std::string>{target} &&
+                           host.document.before == std::string(before) + target &&
+                           host.document.after == after && provider.flush(),
+                       "real contextual choice commits the full identity and preserves the document");
+        }
+    }
+
+    // Compare with a fresh provider on the same learned snapshot, not with a
+    // hardcoded native top candidate that may differ between model versions.
+    const auto freshFront = [&](bool learning, bool contextLearning, bool sensitive,
+                                std::string_view after = "") {
+        auto opts = options;
+        opts.learningEnabled = learning;
+        opts.contextLearningEnabled = contextLearning;
+        auto copts = controllerOptions;
+        copts.learningEnabled = learning;
+        copts.contextLearningEnabled = contextLearning;
+        pinyin::PinyinCandidateProvider provider(shared, opts);
+        EditHost host;
+        fcitx5::ModernIMEController controller(host, &provider, copts);
+        if (sensitive) controller.setSensitive(true);
+        type(host, controller, "", after);
+        return requestAt(controller.page(), 0).expected;
+    };
+
+    for (const std::string_view mode : {"invalidated", "unavailable", "left-invalidated",
+                                      "right-changed", "context-disabled", "learning-disabled",
+                                      "sensitive", "focus-lost", "empty-invalidated"}) {
+        pinyin::PinyinCandidateProvider provider(shared, options);
+        provider.setDiagnosticsEnabled(true);
+        EditHost host;
+        fcitx5::ModernIMEController controller(host, &provider, controllerOptions);
+        const auto before = mode == "left-invalidated" ? "这是" : "";
+        const auto after = mode == "left-invalidated" || mode == "empty-invalidated" ? "" : "证明";
+        type(host, controller, before, after);
+        const auto oldPage = controller.page();
+        const auto oldRequest = requestAt(oldPage, 0);
+        const auto savedDocument = host.document;
+        if (mode != "empty-invalidated")
+            assertTrue(contextGain(provider, "事实") > 0.0, "learned context actually affects scored candidate");
+        else
+            assertTrue(contextGain(provider, "事实") == 0.0, "empty context has no learned-context evidence");
+
+        if (mode == "focus-lost") {
+            host.exposeContext = false;
+            controller.setActive(false);
+            assertTrue(controller.page().rawInput.empty() && controller.page().items.empty() &&
+                           !controller.select(oldRequest) && host.commits.empty(),
+                       "focus loss cancels composition and refuses old display");
+            continue;
+        }
+        if (mode == "right-changed") {
+            host.document.after = "方案";
+            controller.setContext("", host.document.after);
+        } else if (mode == "sensitive") {
+            host.exposeContext = false;
+            controller.setSensitive(true);
+        } else if (mode == "context-disabled" || mode == "learning-disabled") {
+            auto copts = controllerOptions;
+            if (mode == "context-disabled") copts.contextLearningEnabled = false;
+            else copts.learningEnabled = false;
+            controller.setOptions(copts);
+        } else {
+            host.exposeContext = false;
+            controller.setContext("", "", mode == "unavailable" ? Availability::Unavailable
+                                                                : Availability::Invalidated);
+        }
+
+        const auto currentPage = controller.page();
+        assertTrue(currentPage.displayGeneration != oldPage.displayGeneration &&
+                       !controller.select(oldRequest) && host.commits.empty(),
+                   "context event refuses stale display selection");
+        assertTrue(currentPage.rawInput == "shishi" && !currentPage.items.empty(),
+                   "context event keeps active composition");
+        if (mode == "empty-invalidated") {
+            assertTrue(currentPage.generation == oldPage.generation,
+                       "empty context invalidation needs no provider recompute");
+        } else {
+            assertTrue(currentPage.generation != oldPage.generation,
+                       "nonempty context loss or change must publish a new provider generation");
+        }
+        const bool changed = mode == "right-changed";
+        assertTrue(contextGain(provider, "事实") == 0.0 &&
+                       (contextGain(provider, "实施") > 0.0) == changed,
+                   "lost surrounding text cannot contribute stale candidate context evidence");
+        const auto currentRequest = requestAt(currentPage, 0);
+        const auto reference = freshFront(mode != "learning-disabled", mode != "context-disabled",
+                                          mode == "sensitive", changed ? "方案" : "");
+        assertTrue(currentRequest.expected == reference && currentRequest.expected.consumedInputBytes == 6,
+                   "new display selects the same full identity as a fresh matching context");
+        if (mode == "invalidated" || mode == "unavailable") {
+            assertTrue(controller.select(currentRequest) &&
+                           host.commits == std::vector<std::string>{reference.text} &&
+                           host.document.before == savedDocument.before + reference.text &&
+                           host.document.after == savedDocument.after && controller.page().rawInput.empty() &&
+                           provider.flush(),
+                       "new display commits recomputed first choice while preserving host right text");
+        }
+    }
+    std::cout << "[PASS] right-only context loss invalidates the provider and preserves confirmed selection\n";
+}
+
 void testGeneratedTextLearning(const std::filesystem::path &directory) {
     modernime::pinyin::PinyinDataPaths paths;
     paths.learningStore = directory / "generated.sqlite3";
@@ -352,9 +531,442 @@ void testAmbiguousSyllableController(const std::filesystem::path &directory) {
                "space selects the learned first-page word");
 }
 
+
+void testPartialUndoLearning(const std::filesystem::path &directory,
+                             std::string_view scenario, std::string_view backend) {
+    using namespace modernime;
+    using Kind = fcitx5::KeyKind;
+    struct EditHost final : fcitx5::EngineHost {
+        std::string text;
+        bool rejectReplacement = false;
+        void publishPage(const core::CandidatePage &) override {}
+        void commit(std::string_view word) override { text.append(word); }
+        std::optional<fcitx5::TextEditContext> textEditContext() const override {
+            std::size_t count = 0;
+            for (unsigned char ch : text) if ((ch & 0xc0) != 0x80) ++count;
+            return fcitx5::TextEditContext{text, "", count};
+        }
+        bool replaceSurrounding(std::string_view left, std::string_view right,
+                                std::string_view replacement) override {
+            if (rejectReplacement || !right.empty() || !text.ends_with(left)) return false;
+            text.resize(text.size() - left.size());
+            text.append(replacement);
+            return true;
+        }
+    };
+    const auto fixture = directory / std::string(backend) / std::string(scenario);
+    std::filesystem::create_directories(fixture);
+    pinyin::PinyinDataPaths paths;
+    paths.learningStore = fixture / (backend == "lmdb" ? "undo-partial.lmdb" : "undo-partial.sqlite3");
+    paths.userDictionary = fixture / "absent-user.txt";
+    paths.dictionaryPacks = fixture / "absent-packs";
+    paths.bundledDictionaryPacks = fixture / "absent-bundled-packs";
+    pinyin::PinyinProviderOptions options;
+    options.contextLearningEnabled = false;
+    fcitx5::ControllerOptions copts;
+    copts.contextLearningEnabled = false;
+    pinyin::PinyinCandidateProvider provider(paths, options);
+    assertTrue(provider.flush(), "initial learning flush");
+    EditHost host;
+    fcitx5::ModernIMEController controller(host, &provider, copts);
+    controller.setContext("", "", fcitx5::ContextAvailability::Valid);
+    const auto type = [&](std::string_view raw) {
+        for (char ch : raw)
+            assertTrue(controller.handle({Kind::Character, ch, 0}), "type full raw");
+    };
+    const auto choose = [&](std::string_view word) {
+        const auto i = indexOf(controller.page(), word);
+        assertTrue(i < controller.page().items.size() && controller.select(i),
+                   std::string("select exact candidate: ") + std::string(word));
+    };
+    std::string actual, actualPinyin, phantom, phantomPinyin;
+    if (scenario == "undo-first") {
+        type("nihaoma");
+        choose("你好");
+        assertTrue(host.text == "你好" && controller.page().rawInput == "ma", "prefix preserves ma");
+        assertTrue(controller.handle({Kind::UndoCommit}), "undo partial selection");
+        assertTrue(host.text.empty() && controller.page().rawInput == "nihaoma", "undo restores raw");
+        choose("你好吗");
+        actual = "你好吗"; actualPinyin = "ni'hao'ma";
+        phantom = "你好你好吗"; phantomPinyin = "ni'hao'ni'hao'ma";
+    } else if (scenario == "undo-second") {
+        type("nihaoma");
+        choose("你");
+        assertTrue(host.text == "你" && controller.page().rawInput == "haoma", "first prefix preserves haoma");
+        choose("好");
+        assertTrue(host.text == "你好" && controller.page().rawInput == "ma", "second prefix preserves ma");
+        assertTrue(controller.handle({Kind::UndoCommit}), "undo second partial selection");
+        assertTrue(host.text == "你" && controller.page().rawInput == "haoma", "undo preserves first commit");
+        choose("好吗");
+        actual = "你好吗"; actualPinyin = "ni'hao'ma";
+        phantom = "你好好吗"; phantomPinyin = "ni'hao'hao'ma";
+    } else if (scenario == "undo-corrected") {
+        type("haoxiagnwan");
+        choose("好像");
+        assertTrue(host.text == "好像" && controller.page().rawInput == "wan", "corrected prefix preserves wan");
+        assertTrue(controller.handle({Kind::UndoCommit}), "undo corrected partial selection");
+        assertTrue(host.text.empty() && controller.page().rawInput == "haoxiagnwan", "undo restores original typo keys");
+        choose("好像玩");
+        actual = "好像玩"; actualPinyin = "hao'xiang'wan";
+        phantom = "好像好像玩"; phantomPinyin = "hao'xiang'hao'xiang'wan";
+    } else {
+        type("nihaoma");
+        choose("你好");
+        assertTrue(host.text == "你好" && controller.page().rawInput == "ma", "prefix preserves ma");
+        if (scenario == "undo-rejected") {
+            host.rejectReplacement = true;
+            assertTrue(!controller.handle({Kind::UndoCommit}), "host refused reversal");
+            assertTrue(host.text == "你好" && controller.page().rawInput == "ma", "failed reversal retains actual state");
+        }
+        choose("吗");
+        actual = "你好吗"; actualPinyin = "ni'hao'ma";
+        phantom = "你好你好吗"; phantomPinyin = "ni'hao'ni'hao'ma";
+    }
+    assertTrue(host.text == actual && controller.page().rawInput.empty(), "only actual text in document");
+    assertTrue(provider.flush(), "flush undo/reselect learning");
+    core::LearningStore reopened(paths.learningStore);
+    assertTrue(reopened.openReadOnly(), "open isolated learning store");
+    auto snap = reopened.snapshot();
+    const bool learned = snap && snap->hasPositiveFrequency(actual, actualPinyin);
+    const bool forged = snap && snap->hasPositiveFrequency(phantom, phantomPinyin);
+    std::cout << backend << "/" << scenario << ": document=" << host.text << " valid=" << learned
+              << " phantom=" << forged << std::endl;
+    assertTrue(learned, "actual phrase recorded, including earlier non-undone prefixes");
+    assertTrue(!forged, "undone partial prefix must not create a nonexistent learned phrase");
+}
+
+// A real dictionary generation change must revoke the displayed selection,
+// not turn a physical confirmation key into document input. No selection
+// path may use the same old index to retry against the newly displayed page.
+void testDictionaryReloadSelectionController(const std::filesystem::path &directory) {
+    using namespace modernime;
+    using fcitx5::KeyKind;
+    const std::string raw = "ceshilingyu";
+    const std::string oldWord = "测式翎域", newWord = "测式灵域";
+    pinyin::PinyinDataPaths paths;
+    paths.userDictionary = directory / "hot-reload-user-dictionary.txt";
+    paths.learningStore = directory / "hot-reload-learning.sqlite3";
+    const auto writeDictionary = [&](const std::string &word) {
+        std::ofstream out(paths.userDictionary, std::ios::trunc);
+        out << "ce'shi'ling'yu\t" << word << "\t100\n";
+        out.close();
+        assertTrue(!out.fail(), "synthetic dictionary saved");
+    };
+    writeDictionary(oldWord);
+    pinyin::PinyinProviderOptions options;
+    options.learningEnabled = false;
+    pinyin::PinyinCandidateProvider provider(paths, options);
+    fcitx5::ControllerOptions controllerOptions;
+    controllerOptions.learningEnabled = false;
+    struct Host final : fcitx5::EngineHost {
+        std::vector<core::CandidatePage> pages;
+        std::vector<std::string> commits;
+        int pairs = 0, steps = 0;
+        void publishPage(const core::CandidatePage &page) override { pages.push_back(page); }
+        void commit(std::string_view text) override { commits.emplace_back(text); }
+        bool insertPair(std::string_view, std::string_view) override { ++pairs; return true; }
+        bool stepOverFallback(std::string_view) override { ++steps; return true; }
+    } host;
+    fcitx5::ModernIMEController controller(host, &provider, controllerOptions);
+    std::uint64_t lastDictionaryGeneration = 0;
+    const auto reload = [&](const std::string &word) {
+        writeDictionary(word);
+        auto shared = provider.sharedResources();
+        const auto result = pinyin::PinyinCandidateProvider::reloadUserDictionaryDetailed(shared);
+        assertTrue(result.changed && result.dictionaryGeneration > lastDictionaryGeneration,
+                   "actual shared dictionary generation changed");
+        lastDictionaryGeneration = result.dictionaryGeneration;
+    };
+    const auto requestAt = [&](const core::CandidatePage &page, const std::string &word) {
+        const auto i = indexOf(page, word);
+        assertTrue(i < page.items.size(), "manual word actually displayed");
+        auto request = core::CandidateSelectionRequest{
+            page.sessionId, page.displayGeneration, i,
+            core::candidateIdentity(page.items[i], page)};
+        assertTrue(request.expected.text == word &&
+                       request.expected.consumedInputBytes == raw.size() &&
+                       request.expected.action == core::SelectionAction::CommitText,
+                   "manual word identity consumes the complete composition");
+        return request;
+    };
+    const auto type = [&]() {
+        for (const char c : raw)
+            assertTrue(controller.handle({KeyKind::Character, c, 0}), "composition input accepted");
+        const auto i = indexOf(controller.page(), oldWord);
+        assertTrue(i < controller.page().items.size() && i < 9,
+                   "old manual word visible on first page");
+        if (controller.page().cursor != i) {
+            assertTrue(controller.moveCursor(static_cast<std::ptrdiff_t>(i) -
+                                             static_cast<std::ptrdiff_t>(controller.page().cursor)),
+                       "old manual word focused");
+        }
+        return controller.page();
+    };
+    const auto requireRefreshed = [&](const core::CandidatePage &oldPage, std::size_t priorCommits,
+                                      int priorPairs, int priorSteps) {
+        const auto &now = controller.page();
+        assertTrue(now.displayGeneration > oldPage.displayGeneration &&
+                       now.generation > oldPage.generation &&
+                       now.sessionId == oldPage.sessionId && now.rawInput == oldPage.rawInput &&
+                       now.preeditCursor == oldPage.preeditCursor &&
+                       indexOf(now, oldWord) == now.items.size() &&
+                       indexOf(now, newWord) < now.items.size() &&
+                       host.commits.size() == priorCommits && host.pairs == priorPairs &&
+                       host.steps == priorSteps,
+                   "old identity rejected, same live composition republished without document action");
+        const auto fresh = requestAt(now, newWord);
+        assertTrue(fresh.expected.fullPinyin == requestAt(oldPage, oldWord).expected.fullPinyin,
+                   "fresh candidate retains complete pinyin identity");
+        const auto stale = requestAt(oldPage, oldWord);
+        const auto freshGeneration = now.displayGeneration;
+        assertTrue(!controller.select(stale) && host.commits.size() == priorCommits &&
+                       controller.page().displayGeneration == freshGeneration,
+                   "old display request remains permanently rejected");
+    };
+    const auto confirmNew = [&]() {
+        const auto i = indexOf(controller.page(), newWord);
+        assertTrue(i < 9, "new manual word visible on first page");
+        assertTrue(controller.handle({KeyKind::Digit, 0, static_cast<char>('1' + i)}) &&
+                       !host.commits.empty() && host.commits.back() == newWord &&
+                       controller.page().rawInput.empty(),
+                   "next physical confirmation commits only the newly displayed full identity");
+    };
+    const auto start = [&]() {
+        controller.reset();
+        reload(oldWord);
+        return type();
+    };
+    assertTrue(!controller.handle({KeyKind::Digit, 0, '7'}) && host.commits.empty(),
+               "idle numeric key still reaches application");
+    // Negative controls: a real selection rejection without a resource change
+    // and a non-selectable display item must not become successful key handling.
+    struct RejectingProvider final : core::CandidateProvider {
+        core::CandidatePage current;
+        int attempted = 0;
+        bool append(std::string_view text) override {
+            current.rawInput.append(text);
+            current.preedit = current.rawInput;
+            core::CandidateItem item;
+            item.text = "甲";
+            item.fullPinyin = "jia";
+            current.items = {std::move(item)};
+            ++current.generation;
+            return true;
+        }
+        bool eraseLast() override { return false; }
+        bool select(std::size_t) override { ++attempted; return false; }
+        void reset() override { current.clear(); }
+        const core::CandidatePage &page() const override { return current; }
+    } rejecting;
+    Host rejectedHost;
+    fcitx5::ModernIMEController rejectingController(rejectedHost, &rejecting, controllerOptions);
+    for (const char c : std::string("jia"))
+        assertTrue(rejectingController.handle({KeyKind::Character, c, 0}), "negative-control composition");
+    const auto rejectedGeneration = rejectingController.page().displayGeneration;
+    assertTrue(!rejectingController.handle({KeyKind::Digit, 0, '1'}) &&
+                   !rejectingController.handle({KeyKind::Space, 0, 0}) &&
+                   rejectedHost.commits.empty() && rejecting.attempted == 2 &&
+                   rejectingController.page().displayGeneration == rejectedGeneration,
+               "same-generation provider rejection does not consume confirmation or publish new page");
+    rejecting.current.items[0].source = core::CandidateSource::None;
+    rejectingController.refreshPage();
+    assertTrue(!rejectingController.handle({KeyKind::Digit, 0, '1'}) &&
+                   !rejectingController.handle({KeyKind::Space, 0, 0}) &&
+                   rejectedHost.commits.empty() && rejecting.attempted == 2,
+               "None remains unselectable and cannot trigger a swallowed confirmation");
+
+    // Preserve composition cursor inside the active raw input as well.
+    auto before = start();
+    assertTrue(controller.handle({KeyKind::MoveCompositionLeft, 0, 0}), "cursor moved inside composition");
+    before = controller.page();
+    const auto oldDigit = requestAt(before, oldWord).globalIndex;
+    reload(newWord);
+    assertTrue(controller.page().displayGeneration == before.displayGeneration &&
+                   controller.page().items[oldDigit].text == oldWord,
+               "controller genuinely retains old visible identity before confirmation");
+    assertTrue(controller.handle({KeyKind::Digit, 0, static_cast<char>('1' + oldDigit)}),
+               "stale displayed numeric confirmation must not reach application");
+    requireRefreshed(before, 0, 0, 0);
+    confirmNew();
+
+    before = start(); reload(newWord);
+    const auto firstCommitCount = host.commits.size();
+    assertTrue(controller.handle({KeyKind::Space, 0, 0}), "stale space is consumed");
+    requireRefreshed(before, firstCommitCount, 0, 0);
+    confirmNew();
+
+    before = start(); reload(newWord);
+    const auto mouseCount = host.commits.size();
+    const auto oldRequest = requestAt(before, oldWord);
+    auto bad = oldRequest; ++bad.sessionId;
+    assertTrue(!controller.select(bad), "foreign session remains rejected");
+    bad = oldRequest; --bad.displayGeneration;
+    assertTrue(!controller.select(bad), "foreign display remains rejected");
+    bad = oldRequest; bad.expected.text = newWord;
+    assertTrue(!controller.select(bad) &&
+                   controller.page().displayGeneration == before.displayGeneration,
+               "wrong identity cannot trigger refresh nor confirmation");
+    assertTrue(!controller.select(oldRequest), "stale external selection remains false");
+    requireRefreshed(before, mouseCount, 0, 0);
+    confirmNew();
+
+    // The punctuation and extraction fallbacks share this confirmation path.
+    // A stale rejection must not retry the same key against a replacement page.
+    for (const auto event : {fcitx5::KeyEvent{KeyKind::Punctuation, ',', 0},
+                             fcitx5::KeyEvent{KeyKind::Punctuation, '(', 0},
+                             fcitx5::KeyEvent{KeyKind::CommitFirstCharacter, 0, 0},
+                             fcitx5::KeyEvent{KeyKind::CommitLastCharacter, 0, 0}}) {
+        before = start(); reload(newWord);
+        auto count = host.commits.size();
+        assertTrue(controller.handle(event), "stale punctuation/extraction fallback consumed");
+        requireRefreshed(before, count, 0, 0);
+        confirmNew();
+    }
+
+    // The Provider may have already republished a page independently. The
+    // index-only extraction API must not select from that new generation.
+    before = start(); reload(newWord);
+    const auto &independentlyRefreshed = provider.page();
+    assertTrue(independentlyRefreshed.generation != before.generation &&
+                   controller.page().displayGeneration == before.displayGeneration,
+               "provider refreshed independently while controller still displays old index");
+    const auto extractionCount = host.commits.size();
+    assertTrue(controller.handle({KeyKind::CommitFirstCharacter, 0, 0, false}),
+               "stale explicit extraction without punctuation fallback consumed");
+    requireRefreshed(before, extractionCount, 0, 0);
+    confirmNew();
+
+    // Filtering Enter confirms the displayed candidate, unlike ordinary
+    // Enter which preserves raw spelling. A tiny independent index matches
+    // the first character of both manual words without reading user data.
+    const auto components = directory / "hot-reload-components.tsv";
+    const auto strokes = directory / "hot-reload-strokes.txt";
+    { std::ofstream out(components); out << "# ModernIME component lookup v1\nce\t测\t1\n"; }
+    { std::ofstream out(strokes); out << "1 测\n"; }
+    controller.setCandidateFilterIndex(std::make_shared<const core::CandidateFilterIndex>(components, strokes));
+    before = start();
+    assertTrue(controller.setCandidateFilter("c:ce"), "synthetic component filter active");
+    before = controller.page();
+    (void)requestAt(before, oldWord);
+    reload(newWord);
+    const auto filterCount = host.commits.size();
+    assertTrue(controller.handle({KeyKind::Enter, 0, 0}), "stale filter Enter consumed");
+    requireRefreshed(before, filterCount, 0, 0);
+    assertTrue(controller.candidateFiltering(), "filter mode retained during stale refresh");
+    const auto filteredIndex = indexOf(controller.page(), newWord);
+    if (controller.page().cursor != filteredIndex)
+        controller.moveCursor(static_cast<std::ptrdiff_t>(filteredIndex) -
+                              static_cast<std::ptrdiff_t>(controller.page().cursor));
+    assertTrue(controller.handle({KeyKind::Enter, 0, 0}) &&
+                   host.commits.size() == filterCount + 1 && host.commits.back() == newWord,
+               "next real filter Enter confirms new displayed identity");
+
+    // A pending pair close is a distinct fallback: the stale key cannot close
+    // the pair or commit new text, but a later genuine close may do both.
+    controller.reset();
+    assertTrue(controller.handle({KeyKind::Punctuation, '(', 0}) && host.pairs == 1,
+               "ordinary opening pair inserted");
+    reload(oldWord); before = type(); reload(newWord);
+    auto count = host.commits.size();
+    assertTrue(controller.handle({KeyKind::Punctuation, ')', 0}), "stale closing pair key consumed");
+    requireRefreshed(before, count, 1, 0);
+    const auto newIndex = indexOf(controller.page(), newWord);
+    if (controller.page().cursor != newIndex)
+        controller.moveCursor(static_cast<std::ptrdiff_t>(newIndex) -
+                              static_cast<std::ptrdiff_t>(controller.page().cursor));
+    assertTrue(controller.handle({KeyKind::Punctuation, ')', 0}) &&
+                   host.commits.size() == count + 1 && host.commits.back() == newWord &&
+                   host.pairs == 1 && host.steps == 1,
+               "next actual closing key commits new candidate once and closes existing pair");
+
+    // These are intentionally not candidate-confirmation keys.
+    before = start(); reload(newWord); count = host.commits.size();
+    assertTrue(!controller.handle({KeyKind::Digit, 0, '0'}) &&
+                   host.commits.size() == count + 1 && host.commits.back() == raw,
+               "zero remains raw-input confirmation followed by ordinary numeric key");
+    controllerOptions.numberSelection = false;
+    controller.setOptions(controllerOptions);
+    before = start(); reload(newWord); count = host.commits.size();
+    assertTrue(!controller.handle({KeyKind::Digit, 0, '7'}) &&
+                   host.commits.size() == count + 1 && host.commits.back() == raw,
+               "disabled numeric selection retains raw-input and numeric pass-through");
+    before = start(); reload(newWord); count = host.commits.size();
+    assertTrue(controller.handle({KeyKind::Enter, 0, 0}) &&
+                   host.commits.size() == count + 1 && host.commits.back() == raw,
+               "ordinary Enter still commits the original raw pinyin");
+
+    // Ctrl/Shift+Delete share this real forgetting route. Only an eligible
+    // stale candidate confirmation is consumed; it cannot delete replacement.
+    controllerOptions.learningEnabled = true;
+    controllerOptions.numberSelection = true;
+    controller.setOptions(controllerOptions);
+    assertTrue(provider.flush(), "learning state ready for explicit candidate removal");
+    before = start(); reload(newWord);
+    (void)provider.page();  // independently refreshed generation, still old controller display
+    count = host.commits.size();
+    assertTrue(controller.handle({KeyKind::DeleteCandidate, 0, 0}),
+               "stale candidate delete not forwarded to document");
+    requireRefreshed(before, count, 1, 1);
+    const auto currentIndex = indexOf(controller.page(), newWord);
+    if (controller.page().cursor != currentIndex)
+        controller.moveCursor(static_cast<std::ptrdiff_t>(currentIndex) -
+                              static_cast<std::ptrdiff_t>(controller.page().cursor));
+    assertTrue(controller.handle({KeyKind::DeleteCandidate, 0, 0}) &&
+                   host.commits.size() == count &&
+                   indexOf(controller.page(), newWord) == controller.page().items.size(),
+               "later explicit deletion removes only the currently displayed manual candidate");
+    std::ifstream dictionaryFile(paths.userDictionary);
+    const std::string persisted((std::istreambuf_iterator<char>(dictionaryFile)), {});
+    assertTrue(persisted.find(newWord) == std::string::npos,
+               "legitimate fresh forget persisted; stale attempt did not delete replacement");
+    controller.reset();
+    assertTrue(!controller.handle({KeyKind::DeleteCandidate, 0, 0}),
+               "idle candidate delete remains ordinary document shortcut");
+    before = start(); reload(newWord);
+    controller.setSensitive(true);
+    const auto sensitivePage = controller.page();
+    assertTrue(!controller.handle({KeyKind::DeleteCandidate, 0, 0}) &&
+                   controller.page().displayGeneration == sensitivePage.displayGeneration,
+               "sensitive candidate cannot mutate or consume deletion");
+    controller.setSensitive(false);
+    controllerOptions.learningEnabled = false;
+    controller.setOptions(controllerOptions);
+    before = start(); reload(newWord);
+    assertTrue(!controller.handle({KeyKind::DeleteCandidate, 0, 0}),
+               "learning-disabled delete retains old refusal behavior");
+}
+
 int main(int argc, char **argv) {
+
     // 先构造目录，最后清理；所有Provider/Writer须先完成析构。
     TempDirectory tempDirectory;
+    if (argc == 2 && std::string_view(argv[1]) == "--dictionary-reload-selection") {
+        testDictionaryReloadSelectionController(tempDirectory.path());
+        return 0;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--right-context-invalidation") {
+        testRightContextInvalidationController(tempDirectory.path());
+        return 0;
+    }
+    const std::vector<std::string_view> partialUndoCases{
+        "undo-first", "undo-second", "undo-corrected", "undo-rejected", "ordinary-partial"};
+    if (argc >= 2 && std::string_view(argv[1]) == "--partial-undo") {
+        if (argc == 2) {
+            for (const auto scenario : partialUndoCases)
+                for (const std::string_view backend : {"sqlite", "lmdb"})
+                    testPartialUndoLearning(tempDirectory.path(), scenario, backend);
+            return 0;
+        }
+        for (const auto scenario : partialUndoCases) {
+            if (argc == 3 && std::string_view(argv[2]) == scenario) {
+                for (const std::string_view backend : {"sqlite", "lmdb"})
+                    testPartialUndoLearning(tempDirectory.path(), scenario, backend);
+                return 0;
+            }
+        }
+        assertTrue(false, "unknown partial-undo scenario");
+    }
+    testDictionaryReloadSelectionController(tempDirectory.path());
     testAmbiguousSyllableController(tempDirectory.path());
     testGeneratedTextLearning(tempDirectory.path());
     if (argc == 2 && std::string_view(argv[1]) == "--generated-text") return 0;
@@ -363,10 +975,14 @@ int main(int argc, char **argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--learned-sentence") return 0;
     testContextModelController(tempDirectory.path());
     if (argc == 2 && std::string_view(argv[1]) == "--context-model") return 0;
+    testRightContextInvalidationController(tempDirectory.path());
     testColdPagingController(tempDirectory.path());
     if (argc == 2 && std::string_view(argv[1]) == "--cold-recall") return 0;
     testShuangpinController(tempDirectory.path());
     if (argc == 2 && std::string_view(argv[1]) == "--shuangpin") return 0;
+    for (const auto scenario : partialUndoCases)
+        for (const std::string_view backend : {"sqlite", "lmdb"})
+            testPartialUndoLearning(tempDirectory.path(), scenario, backend);
     std::cout << "Test directory: " << tempDirectory.path() << std::endl;
     const auto mainLearningDbPath = tempDirectory.path() / "integration_main_learn.sqlite3";
     modernime::pinyin::PinyinDataPaths mainPaths;

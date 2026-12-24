@@ -426,6 +426,129 @@ void testFullPinyinInputIsAutomaticallySegmentedInPreedit() {
     std::filesystem::remove(learningPath.string() + "-shm", error);
 }
 
+void testExtraKeyCorrectionFullConsumption() {
+    const auto learningPath = testPath("extra-key-correction-learning.sqlite3");
+    modernime::pinyin::PinyinDataPaths paths;
+    paths.userDictionary = testPath("extra-key-correction-user.dict");
+    paths.learningStore = learningPath.string();
+    modernime::pinyin::PinyinProviderOptions options;
+    options.learningEnabled = false;
+    options.contextLearningEnabled = false;
+    modernime::pinyin::PinyinCandidateProvider provider(paths, options);
+    for (const auto &[correct, raw, text, pinyin] : {
+             std::array<std::string_view, 4>{"shangshan", "shanggshan", "上山", "shang'shan"},
+             std::array<std::string_view, 4>{"paobuxunlian", "paobbuxunlian", "跑步训练", "pao'bu'xun'lian"},
+             std::array<std::string_view, 4>{"chuliqi", "chjuliqi", "处理器", "chu'li'qi"},
+             std::array<std::string_view, 4>{"shixian", "shixcian", "实现", "shi'xian"},
+             std::array<std::string_view, 4>{"qianjin", "qianjkin", "前进", "qian'jin"},
+             std::array<std::string_view, 4>{"yuyinshibie", "yuyinshibbie", "语音识别", "yu'yin'shi'bie"},
+             std::array<std::string_view, 4>{"xianshiqi", "xiannshiqi", "显示器", "xian'shi'qi"},
+             std::array<std::string_view, 4>{"chang'shi", "chhang'shi", "常识", "chang'shi"},
+         }) {
+        auto findConfirmed = [&](std::string_view input) {
+            provider.reset();
+            provider.resetCommitHistory();
+            assertTrue(provider.append(input), "inserted-key paired input accepted");
+            const auto &page = provider.page();
+            for (std::size_t i = 0; i < page.items.size(); ++i) {
+                const auto &item = page.items[i];
+                if (item.text == text && item.fullPinyin == pinyin &&
+                    item.consumedInputBytes == input.size()) return i;
+            }
+            return page.items.size();
+        };
+        auto index = findConfirmed(correct);
+        assertTrue(index < provider.page().items.size(), "exact paired candidate remains available");
+        index = findConfirmed(raw);
+        assertTrue(index < provider.page().items.size(), "inserted-key candidate has full canonical spelling and raw span");
+        if (raw.find('\'') != std::string_view::npos)
+            assertTrue(provider.page().preedit == raw, "manual separator remains unchanged");
+        assertTrue(provider.select(index) && provider.page().rawInput.empty(),
+                   "choosing the corrected candidate consumes all original keys");
+        provider.setTypoCorrectionEnabled(false);
+        index = findConfirmed(raw);
+        assertTrue(index == provider.page().items.size(), "disabling correction does not admit extra-key paths");
+        provider.setTypoCorrectionEnabled(true);
+    }
+    assertTrue(!std::filesystem::exists(learningPath), "disabled learning does not create a database");
+    std::cout << "[PASS] extra-key correction (8 full-span paired cases), switch and privacy\n";
+}
+
+void testComposedTypoPath() {
+    modernime::pinyin::PinyinProviderOptions options;
+    options.learningEnabled = false;
+    options.contextLearningEnabled = false;
+    modernime::pinyin::PinyinCandidateProvider provider(modernime::pinyin::PinyinDataPaths{}, options);
+
+    struct Case {
+        std::string_view input;
+        std::string_view text;
+        std::string_view reading;
+        std::string_view preedit;
+    };
+    for (const auto &sample : {
+             Case{"zhwngquejisaun", "正确计算", "zheng'que'ji'suan", "zhwng'que'ji'saun"},
+             Case{"gaunlizhupmian", "管理桌面", "guan'li'zhuo'mian", "gaun'li'zhup'mian"},
+             Case{"zhwngchangchifna", "正常吃饭", "zheng'chang'chi'fan", "zhwng'chang'chi'fna"},
+             Case{"zhwngzailinaxi", "正在练习", "zheng'zai'lian'xi", "zhwng'zai'lina'xi"},
+             Case{"tiaozhegnhoazhuangtai", "调整好状态", "tiao'zheng'hao'zhuang'tai", "tiao'zhegn'hoa'zhuang'tai"},
+             Case{"shagnlianghoashijian", "商量好时间", "shang'liang'hao'shi'jian", "shagn'liang'hoa'shi'jian"},
+             Case{"gaunlihoafangfa", "管理好方法", "guan'li'hao'fang'fa", "gaun'li'hoa'fang'fa"}}) {
+        provider.reset();
+        assertTrue(provider.append(sample.input), "composed typo input accepted");
+        const auto index = indexOf(provider.page(), sample.text);
+        assertTrue(index < 3 && index < provider.page().items.size(),
+                   "independent typo pair recovers complete natural phrase near the front");
+        const auto &item = provider.page().items[index];
+        assertTrue(item.fullPinyin == sample.reading &&
+                       item.consumedInputBytes == sample.input.size() &&
+                       provider.page().preedit == sample.preedit,
+                   "combined reading, raw preedit and raw consumption align");
+        assertTrue(provider.select(index) && provider.page().rawInput.empty(),
+                   "combined correction commits full raw composition");
+    }
+
+    provider.reset();
+    assertTrue(provider.append("zhwngquejisaun"), "partial composed typo input accepted");
+    const auto index = indexOf(provider.page(), "正确计");
+    assertTrue(index < provider.page().items.size() &&
+                   provider.page().items[index].consumedInputBytes == 10 &&
+                   provider.select(index) && provider.page().rawInput == "saun",
+               "combined correction leaves exact original unconsumed suffix");
+
+    provider.reset();
+    provider.setTypoCorrectionEnabled(false);
+    assertTrue(provider.append("zhwngquejisaun") &&
+                   !hasText(provider.page(), "正确计算"),
+               "composed correction respects the disabled typo option");
+    provider.setTypoCorrectionEnabled(true);
+    for (const auto &[input, expected] : {
+             std::pair<std::string_view, std::string_view>{"zhengquejisuan", "正确计算"},
+             {"zhengquejisaun", "正确计算"},
+             {"zhwngquejisuan", "正确计算"},
+             {"tiaozhenghaozhuangtai", "调整好状态"},
+             {"tiaozhegnhaozhuangtai", "调整好状态"},
+             {"tiaozhenghoazhuangtai", "调整好状态"},
+             {"shanglianghaoshijian", "商量好时间"},
+             {"wsm", "为什么"},
+             {"good", "good"},
+             {"garag", "garage"}}) {
+        provider.reset();
+        assertTrue(provider.append(input) && provider.page().items.front().text == expected,
+                   "ordinary spelling, single typo, abbreviation and English remain intact");
+    }
+    provider.reset();
+    assertTrue(provider.append("zhwngqueji'saun") &&
+                   !hasText(provider.page(), "正确计算") &&
+                   provider.page().preedit == "zhwngqueji'saun",
+               "explicit separators are not silently combined");
+    provider.reset();
+    assertTrue(provider.append("zhegnlixanwenjian") &&
+                   provider.page().items.front().text != "整理先文件",
+               "ambiguous complete lattice paths do not force a new correction");
+}
+
+
 void testTypoLatticeAndDynamicPreedit() {
     const auto learningPath = testPath("typo-lattice-preedit-learning.sqlite3");
     modernime::pinyin::PinyinDataPaths paths;
@@ -566,6 +689,22 @@ void testTypoLatticeAndDynamicPreedit() {
     assertTrue(provider.append("nihoa"), "nihoa accepted");
     assertTrue(indexOf(provider.page(), "你好") < 3,
                "general transposition nihoa recalls 你好 in top 3");
+
+    // A single complete transposition is stronger phonetic evidence than a
+    // malformed native abbreviation-like split when the raw spelling has no
+    // legal complete reading. Keep the original bytes, not the correction.
+    provider.reset();
+    const std::string recoveredRaw = "jnitianmeiyouanpaiwanzixi";
+    for (const char key : recoveredRaw) {
+        assertTrue(provider.append(std::string_view(&key, 1)), "continued transposition input accepted");
+    }
+    assertTrue(!provider.page().items.empty() &&
+                   modernime::core::PinyinMatchPolicy::canonical(provider.page().items.front().fullPinyin) ==
+                       "jintianmeiyouanpaiwanzixi" &&
+                   provider.page().items.front().consumedInputBytes == recoveredRaw.size(),
+               "complete unique transposition cannot lose to malformed native split during continuation");
+    assertTrue(provider.select(0) && provider.page().rawInput.empty(),
+               "continued transposition consumes exactly the original bytes");
 
     provider.reset();
     assertTrue(provider.append("jun"), "jun accepted");
@@ -720,6 +859,56 @@ void testTypoLatticeAndDynamicPreedit() {
                    provider.page().preedit == "x'an",
                "learning corrected candidate does not pollute clean split xan");
 }
+
+void testRepeatedBoundaryOmission() {
+    const auto learningPath = testPath("boundary-repeat-omission.sqlite3");
+    modernime::pinyin::PinyinDataPaths paths;
+    paths.learningStore = learningPath.string();
+    modernime::pinyin::PinyinProviderOptions options;
+    options.learningEnabled = options.contextLearningEnabled = false;
+    modernime::pinyin::PinyinCandidateProvider provider(paths, options);
+
+    for (const auto &[raw, expected] :
+         std::vector<std::pair<std::string_view, std::string_view>>{
+             {"dianao", "电脑"}, {"wenuan", "温暖"}, {"gonguan", "公关"},
+             {"gongong", "公共"}, {"aning", "安宁"}, {"zhonguo", "中国"},
+         }) {
+        provider.reset();
+        assertTrue(provider.append(raw), "boundary omission raw input accepted");
+        const auto &page = provider.page();
+        const auto index = indexOf(page, expected);
+        assertTrue(index < 5 && index < page.items.size(),
+                   "boundary omission candidate reachable in first five");
+        assertTrue(page.items[index].consumedInputBytes == raw.size() &&
+                       provider.select(index) && provider.page().rawInput.empty(),
+                   "boundary omission selection consumes exactly original keystrokes");
+    }
+    provider.reset();
+    assertTrue(provider.append("wenuanqilai"), "boundary omission accepts continuation");
+    const auto prefix = indexOf(provider.page(), "温暖");
+    assertTrue(prefix < provider.page().items.size() &&
+                   provider.page().items[prefix].consumedInputBytes == 6 &&
+                   provider.select(prefix) && provider.page().rawInput == "qilai",
+               "boundary omission prefix selection leaves exact unconsumed suffix");
+    provider.reset();
+    assertTrue(provider.append("dian'ao") && !hasText(provider.page(), "电脑"),
+               "explicit separator forbids repeated-boundary correction");
+    provider.reset();
+    assertTrue(provider.append("jinian") && provider.page().items.front().text == "纪念",
+               "exact legal intent remains ahead of boundary typo hypotheses");
+    provider.reset();
+    assertTrue(provider.append("jinguo"), "exact jin'guo accepted");
+    const auto native = indexOf(provider.page(), "晋国");
+    assertTrue(native < provider.page().items.size() &&
+                   provider.page().items[native].fullPinyin == "jin'guo" &&
+                   provider.page().items[native].consumedInputBytes == 6,
+               "exact legitimate jin'guo remains selectable with exact raw span");
+    provider.reset();
+    provider.setTypoCorrectionEnabled(false);
+    assertTrue(provider.append("wenuan") && !hasText(provider.page(), "温暖"),
+               "boundary omission follows the existing correction switch");
+}
+
 
 void testTypoCorrectionTransposition() {
     const auto learningPath = testPath("typo-transposition-learning.sqlite3");
@@ -1881,6 +2070,208 @@ void testLearnedWordSentenceDecoding() {
     std::cout << "[PASS] learned term sentence decoding and clearing\n";
 }
 
+
+void testCompleteInitialLexicalFallback() {
+    // A vowel initial (a) abbreviates an, not necessarily a complete 'a'
+    // syllable. The words below have full canonical readings in an isolated
+    // binary dictionary; the native mixed parser can miss that expansion.
+    const auto dictPath = testPath("complete-initial-lexical-dictionary.dict");
+    libime::PinyinDictionary fixture;
+    fixture.addWord(libime::PinyinDictionary::UserDict, "ke'cheng'an'pai", "课程安排");
+    fixture.addWord(libime::PinyinDictionary::UserDict, "jia'gou'an'zhuang", "架构安装");
+    fixture.addWord(libime::PinyinDictionary::UserDict, "an'jian'she'zhi", "按键设置");
+    fixture.addWord(libime::PinyinDictionary::UserDict, "ou'zhou'zhong'bu", "欧洲中部");
+    fixture.save(libime::PinyinDictionary::UserDict, dictPath.c_str(),
+                 libime::PinyinDictFormat::Binary);
+    modernime::pinyin::PinyinDataPaths paths;
+    paths.extensionDictionary = dictPath;
+    const auto emptyHotwords = testPath("complete-initial-empty-hotwords.dict");
+    libime::PinyinDictionary empty;
+    empty.save(libime::PinyinDictionary::UserDict, emptyHotwords.c_str(),
+               libime::PinyinDictFormat::Binary);
+    paths.hotwordDictionary = emptyHotwords;
+    paths.userDictionary = testPath("complete-initial-user.dict");
+    paths.learningStore = testPath("complete-initial-learning.sqlite3");
+    modernime::pinyin::PinyinProviderOptions options;
+    options.learningEnabled = options.contextLearningEnabled = false;
+    modernime::pinyin::PinyinCandidateProvider provider(paths, options);
+    struct Case { std::string_view raw, text, reading; };
+    for (const auto &c : {Case{"kcap","课程安排","ke'cheng'an'pai"},
+                          Case{"jgaz","架构安装","jia'gou'an'zhuang"},
+                          Case{"ajshezhi","按键设置","an'jian'she'zhi"},
+                          Case{"ozzhongb","欧洲中部","ou'zhou'zhong'bu"}}) {
+        provider.reset();
+        assertTrue(provider.append(c.raw), "complete lexical initial input accepted");
+        auto index = indexOf(provider.page(), c.text);
+        assertTrue(index < std::min<std::size_t>(5,provider.page().items.size()),
+                   "complete exact dictionary expansion reachable on initial page");
+        const auto &item = provider.page().items[index];
+        assertTrue(item.fullPinyin == c.reading && item.consumedInputBytes == c.raw.size(),
+                   "direct lexical fallback preserves real reading and full consumption");
+        assertTrue(provider.select(index) && provider.page().rawInput.empty(),
+                   "direct lexical fallback is actually selectable");
+    }
+    provider.reset();
+    provider.append("nihao");
+    assertTrue(provider.page().items.front().text == "你好",
+               "normal exact pinyin remains unchanged");
+    provider.reset();
+    provider.append("nh");
+    assertTrue(provider.page().items.front().text == "你好",
+               "short trusted abbreviation remains unchanged");
+
+    // Explicitly disabled dictionary entries must not be exposed by the
+    // direct recall route, even though their trie storage still exists.
+    auto resources = provider.sharedResources();
+    resources->ime->dict()->setFlags(2, libime::PinyinDictFlag::Disabled);
+    provider.reset();
+    assertTrue(provider.append("jgaz") && !hasText(provider.page(),"架构安装"),
+               "disabled dictionary is not bypassed by direct lookup");
+    for (const auto &c : {Case{"ajshezhi","按键设置","an'jian'she'zhi"},
+                          Case{"ozzhongb","欧洲中部","ou'zhou'zhong'bu"}}) {
+        provider.reset();
+        assertTrue(provider.append(c.raw) && !hasText(provider.page(), c.text),
+                   "disabled dictionary is not bypassed by mixed direct lookup");
+    }
+    std::filesystem::remove(dictPath);
+    std::filesystem::remove(emptyHotwords);
+    std::cout << "[PASS] bounded complete lexical initial fallback and disabled layer\n";
+}
+
+void testLearnedWordSentenceDecodingWithCorrection() {
+    struct Fixture {
+        std::string_view term, pinyin, raw, correct, corrected, sentence, fullPinyin;
+    };
+    const std::array fixtures{
+        Fixture{"云汐引擎", "yun'xi'yin'qing", "yunxiyinqing", "yunxiyinqinghenhaoyong",
+                "yunxiyinqnighenhaoyong", "云汐引擎很好用", "yun'xi'yin'qing'hen'hao'yong"},
+        Fixture{"星瓷模块", "xing'ci'mo'kuai", "xingcimokuai", "xingcimokuaihenhaoyong",
+                "xnigcimokuaihenhaoyong", "星瓷模块很好用", "xing'ci'mo'kuai'hen'hao'yong"},
+        Fixture{"墨辰协议", "mo'chen'xie'yi", "mochenxieyi", "wozaishiyongmochenxieyi",
+                "wozaishiyongmochenxeiyi", "我在使用墨辰协议", "wo'zai'shi'yong'mo'chen'xie'yi"},
+    };
+    std::size_t fixtureIndex = 0;
+    for (const auto &fixture : fixtures) {
+        const auto suffix = std::to_string(fixtureIndex++);
+        modernime::pinyin::PinyinDataPaths paths;
+        paths.userDictionary = testPath("learned-corrected-sentence-user-" + suffix + ".dict");
+        paths.learningStore = testPath("learned-corrected-sentence-" + suffix + ".sqlite3");
+        modernime::pinyin::PinyinCandidateProvider provider(paths);
+        const auto request = [&](std::string_view raw) {
+            provider.reset();
+            provider.resetCommitHistory();
+            assertTrue(provider.append(raw), "corrected learned-sentence input accepted");
+            const auto &page = provider.page();
+            for (std::size_t i = 0; i < page.items.size(); ++i) {
+                const auto &item = page.items[i];
+                if (item.text == fixture.sentence && item.fullPinyin == fixture.fullPinyin &&
+                    item.consumedInputBytes == raw.size()) return i;
+            }
+            return page.items.size();
+        };
+        auto missing = request(fixture.correct);
+        assertTrue(missing == provider.page().items.size(), "cold compound initially absent");
+        missing = request(fixture.corrected);
+        assertTrue(missing == provider.page().items.size(), "cold corrected compound initially absent");
+        for (int i = 0; i < 3; ++i) {
+            modernime::core::CommitEvent term;
+            term.text = fixture.term;
+            term.fullPinyin = fixture.pinyin;
+            term.rawKeystrokes = fixture.raw;
+            term.consumedInputBytes = term.rawKeystrokes.size();
+            term.role = modernime::core::CommitCandidateRole::Chinese;
+            term.timestampMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            provider.onCommitEvent(term);
+        }
+        assertTrue(provider.flush(), "three confirmed terms persist normally");
+        auto index = request(fixture.correct);
+        assertTrue(index < std::min<std::size_t>(5, provider.page().items.size()),
+                   "learned term in an unseen correctly spelled compound");
+        index = request(fixture.corrected);
+        assertTrue(index < std::min<std::size_t>(5, provider.page().items.size()),
+                   "same learned term and full consumption in corrected compound");
+        provider.setLearningEnabled(false);
+        missing = request(fixture.corrected);
+        assertTrue(missing == provider.page().items.size(), "disabled learning excludes corrected learned vocabulary");
+        provider.setLearningEnabled(true);
+        provider.setContextLearningEnabled(false);
+        index = request(fixture.corrected);
+        assertTrue(index < std::min<std::size_t>(5, provider.page().items.size()),
+                   "disabling context does not disable mature personal vocabulary");
+        provider.setContextLearningEnabled(true);
+        provider.setTypoCorrectionEnabled(false);
+        missing = request(fixture.corrected);
+        assertTrue(missing == provider.page().items.size(), "disabled correction excludes corrected compound");
+        provider.setTypoCorrectionEnabled(true);
+        index = request(fixture.corrected);
+        assertTrue(index < provider.page().items.size() && provider.select(index) && provider.page().rawInput.empty(),
+                   "corrected sentence selects with exact raw-byte consumption");
+        assertTrue(provider.flush(), "corrected sentence learning persists normally");
+        index = request(fixture.corrected);
+        assertTrue(index < provider.page().items.size() && provider.remove(index),
+                   "learned corrected sentence can be persistently suppressed");
+        assertTrue(provider.flush(), "suppression flushes");
+        missing = request(fixture.corrected);
+        assertTrue(missing == provider.page().items.size(), "suppression still applies after corrected recall");
+        missing = request(fixture.correct);
+        assertTrue(missing == provider.page().items.size(), "same suppressed identity remains hidden for correct spelling");
+        modernime::core::LearningStore store(paths.learningStore);
+        assertTrue(store.open() && store.clear(), "clear isolated corrected-sentence learning store");
+        auto resources = provider.sharedResources();
+        modernime::pinyin::PinyinCandidateProvider::reloadLearningStore(resources);
+        assertTrue(provider.flush(), "wait for cleared learning epoch");
+        missing = request(fixture.corrected);
+        assertTrue(missing == provider.page().items.size(), "clear removes corrected decoder vocabulary");
+    }
+    std::cout << "[PASS] corrected learned term sentence decoding (3 independent compounds), privacy gate, suppression and clearing\n";
+}
+
+void testContextualExactReadingOverCostlyTypo() {
+    modernime::pinyin::PinyinDataPaths paths;
+    paths.learningStore = testPath("contextual-exact-reading.sqlite3");
+    paths.userDictionary = testPath("contextual-exact-reading-words.txt");
+    modernime::pinyin::PinyinCandidateProvider provider(paths);
+
+    for (const auto &[raw, sentence, suffix, correction] :
+         std::vector<std::tuple<std::string, std::string, std::string, std::string>>{
+             {"mingtianxiawujian", "明天下午见", "下午见", "小物件"},
+             {"mingtianxiawulai", "明天下午来", "下午来", "小无赖"},
+         }) {
+        provider.reset();
+        provider.resetCommitHistory();
+        for (const char key : raw) {
+            assertTrue(provider.append(std::string_view(&key, 1)), "contextual full spelling key accepted");
+        }
+        const auto &initial = provider.page();
+        assertTrue(initial.items.front().text == sentence,
+                   "continuous exact sentence remains first");
+        const auto prefix = indexOf(initial, "明天");
+        assertTrue(prefix < initial.items.size() && initial.items[prefix].consumedInputBytes == 8 &&
+                       provider.select(prefix) && provider.page().rawInput == raw.substr(8),
+                   "actual confirmed prefix consumes only its original span");
+        const auto &remaining = provider.page();
+        const auto afternoon = indexOf(remaining, "下午");
+        const auto typo = indexOf(remaining, correction);
+        assertTrue(remaining.items.front().text == suffix &&
+                       remaining.items.front().consumedInputBytes == remaining.rawInput.size(),
+                   "supported exact suffix outranks an expensive different-reading correction");
+        assertTrue(afternoon < 5 && remaining.items[afternoon].consumedInputBytes == 5,
+                   "best exact suffix exposes the legitimate two-syllable prefix");
+        assertTrue(typo < remaining.items.size() &&
+                       remaining.items[typo].consumedInputBytes == remaining.rawInput.size(),
+                   "costly correction remains selectable with its original raw span");
+        assertTrue(provider.select(afternoon) && provider.page().rawInput == raw.substr(13),
+                   "actual afternoon selection leaves the next unconsumed syllable");
+    }
+    // This correction has a valid alternative raw reading. With no supporting
+    // context for that exact reading the ordinary glide-omission contract stays.
+    provider.reset();
+    provider.resetCommitHistory();
+    assertTrue(provider.append("danshiju") && provider.page().items.front().text == "电视剧",
+               "unrelated cold valid-syllable omission keeps established recovery");
+}
+
 void testContextualLanguageModel() {
     modernime::pinyin::PinyinDataPaths paths;
     paths.learningStore = testPath("context-decoder.sqlite3");
@@ -1975,6 +2366,23 @@ void checkNativeCandidateBudget(const IME &ime) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--contextual-exact-typo") {
+        testContextualExactReadingOverCostlyTypo();
+        return 0;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--boundary-repeat") {
+        testRepeatedBoundaryOmission();
+        return 0;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--composed-typo") {
+        testComposedTypoPath();
+        return 0;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--complete-initial-lexical") {
+        testCompleteInitialLexicalFallback();
+        return 0;
+    }
+
     testSystemCostIsNotAUserWord();
     {
         modernime::pinyin::PinyinProviderOptions options;
@@ -2021,7 +2429,10 @@ int main(int argc, char **argv) {
         assertTrue(provider.diagnostics() == nullptr, "diagnostics can be disabled");
     }
     testLearnedWordSentenceDecoding();
+    testLearnedWordSentenceDecodingWithCorrection();
+    testCompleteInitialLexicalFallback();
     if (argc == 2 && std::string_view(argv[1]) == "--learned-sentence") return 0;
+    testContextualExactReadingOverCostlyTypo();
     testContextualLanguageModel();
     if (argc == 2 && std::string_view(argv[1]) == "--context-model") return 0;
     testColdCandidatePaging();
@@ -2335,6 +2746,9 @@ int main(int argc, char **argv) {
     testRepeatedSelectionAcrossContextsStillPromotes();
     testTypoCorrectionTransposition();
     testTypoLatticeAndDynamicPreedit();
+    testComposedTypoPath();
+    testExtraKeyCorrectionFullConsumption();
+    testRepeatedBoundaryOmission();
     testPunctuationAndSymbolMacroCandidates();
     testNumeralMacrosAtZeroGroupBoundaries();
     testVCommandMenuAndDeduplication();

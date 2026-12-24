@@ -32,7 +32,13 @@ public:
                    ContextPrefixCache *prefixCache = nullptr);
     double gain(const libime::SentenceResult &sentence) const;
     std::vector<core::CandidateScore> candidates() const;
+    // Reuse request-local mature vocabulary for one eligible corrected context.
+    // learnedOnly prevents adding a second general language-model recall source.
+    std::vector<core::CandidateScore> learnedCorrectionCandidates(
+        libime::PinyinContext &corrected, bool &decoded) const;
 private:
+    std::vector<core::CandidateScore> candidatesFor(
+        libime::PinyinContext &context, bool learnedOnly, bool *decoded) const;
     libime::PinyinContext &context_;
     libime::LanguageModel model_;
     libime::State baseline_;

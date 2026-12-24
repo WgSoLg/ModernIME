@@ -59,7 +59,7 @@ enum class KeyKind {
     OpenCandidateFilter,
 };
 
-enum class AuxiliaryInputMode { None, TemporaryEnglish, ComponentLookup, Calculator, Symbols };
+enum class AuxiliaryInputMode { None, TemporaryEnglish, ComponentLookup, Calculator, Symbols, StructuredLiteral };
 
 // Empty valid text is a real document state; unavailable clients may use the
 // bounded continuous-commit fallback. Invalidated state drops that fallback.
@@ -113,11 +113,21 @@ struct KeyBindings final {
     bool symbolSearchEnabled = true;
 };
 
+inline constexpr std::size_t kTextEditContextMaxChars = 256;
+
 struct TextEditContext final {
     std::string before;
     std::string after;
     std::size_t cursor = 0;
     bool operator==(const TextEditContext &) const = default;
+};
+
+// Ephemeral notification evidence only; filtered controls or a clipped line
+// must not be interpreted as proof that unseen document text disappeared.
+struct PairDocumentObservation final {
+    TextEditContext context;
+    bool rightEdgeVisible = false;
+    bool contiguous = false;
 };
 
 class EngineHost {
@@ -155,11 +165,16 @@ public:
     // Focused client Reset cancels preedit without abandoning owned pairs.
     void resetPreedit();
     void invalidateTextActions();
+    bool tracksPairDocument() const;
+    void observePairDocument(const PairDocumentObservation &observation);
     void invalidateUndo() { undoCommit_.reset(); }
     bool undoLastCommit();
     AuxiliaryInputMode auxiliaryInputMode() const { return auxiliaryMode_; }
     bool auxiliaryInputActive() const { return auxiliaryMode_ != AuxiliaryInputMode::None; }
     bool temporaryEnglishMode() const { return auxiliaryMode_ == AuxiliaryInputMode::TemporaryEnglish; }
+    bool structuredLiteralMode() const { return auxiliaryMode_ == AuxiliaryInputMode::StructuredLiteral; }
+    bool literalInputMode() const { return temporaryEnglishMode() || structuredLiteralMode(); }
+    void invalidatePassedDigit() { passedBareDigit_ = false; bareIpv4_ = {}; }
     void setComponentLookup(std::shared_ptr<const core::ComponentLookup> lookup) { componentLookup_ = std::move(lookup); }
     void setCandidateFilterIndex(std::shared_ptr<const core::CandidateFilterIndex> index) { candidateFilterIndex_ = std::move(index); }
     void setComponentLookupLoader(std::function<std::shared_ptr<const core::ComponentLookup>()> loader) {
@@ -262,14 +277,29 @@ public:
 private:
     bool loadMoreCandidates();
     void clearComposition();
-    bool commitCurrent();
+    bool commitCurrent(bool *refreshedStalePage = nullptr);
+    // A stale displayed candidate is rejected, even when rejection safely
+    // republishes the same composition. Only its physical confirmation key
+    // may be consumed; external SelectionEndpoint callers still get false.
+    bool selectCandidate(const core::CandidateSelectionRequest &request,
+                         bool *refreshedStalePage);
+    bool selectCandidate(std::size_t index, bool *refreshedStalePage);
+    bool confirmKeyboardCandidate(std::size_t index);
+    bool refreshRejectedProviderPage(const std::string &originalInput,
+                                     const std::string &originalRawInput,
+                                     std::uint64_t originalDisplayGeneration,
+                                     std::uint64_t originalProviderGeneration);
+    bool extractCharacter(bool firstChar, bool *refreshedStalePage);
+    bool removeCurrent(bool *refreshedStalePage);
     bool commitRawPreedit(std::string_view suffix = {});
-    bool commitPunctuation(char ascii);
-    bool editPairedPunctuation(char ascii);
+    bool commitPunctuation(char ascii, bool &refreshedStalePage);
+    bool editPairedPunctuation(char ascii, bool &refreshedStalePage);
     bool eraseEmptyPair();
     bool handleAuxiliaryInput(const KeyEvent &event);
     bool handleCandidateFilter(const KeyEvent &event);
-    bool openAuxiliaryInput(AuxiliaryInputMode mode, std::string_view seed);
+    bool beginStructuredLiteral(char continuation);
+    bool openAuxiliaryInput(AuxiliaryInputMode mode, std::string_view seed,
+                            std::string initialInput = {});
     void publishAuxiliaryPage();
     void rememberUndo(const std::optional<TextEditContext> &before,
                       const core::CandidateIdentity &candidate,
@@ -360,6 +390,7 @@ private:
         std::string opener, closer;
         std::optional<TextEditContext> expected;
         bool fallbackEmpty = false;
+        bool documentConfirmed = false;
     };
     std::vector<AutoPair> autoPairs_;
     void markAutoPairsNonEmpty() {
@@ -396,6 +427,29 @@ private:
     std::shared_ptr<ControllerEndpoint> endpoint_;
     bool sensitive_ = false;
     bool inSetContext_ = false;
+    // One immediately adjacent, unconsumed bare digit in a normal client
+    // without SurroundingText. Never persisted or passed to candidate ranking.
+    bool passedBareDigit_ = false;
+    // Bounded evidence from the same forwarded key run, not document text:
+    // only the current decimal octet and number of completed octets. Invalid
+    // runs stay invalid until a separator/context boundary ends the run.
+    struct BareIpv4 {
+        unsigned dots = 0, digits = 0, value = 0;
+        bool valid = true;
+        void digit(unsigned number) {
+            if (!valid) return;
+            if (digits == 3 || (digits && value == 0)) { valid = false; return; }
+            ++digits;
+            value = value * 10 + number;
+            if (value > 255) valid = false;
+        }
+        void dot() {
+            if (!valid || !digits || dots == 3) { valid = false; return; }
+            ++dots;
+            digits = value = 0;
+        }
+        bool complete() const { return valid && dots == 3 && digits != 0; }
+    } bareIpv4_;
 };
 
 } // namespace modernime::fcitx5

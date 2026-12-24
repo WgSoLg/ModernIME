@@ -88,8 +88,10 @@ QuickPhraseSnapshot loadQuickPhrases(const std::filesystem::path &path) {
         const auto split = line.find_first_of(" \t");
         const auto word = split == std::string::npos ? split : line.find_first_not_of(" \t", split);
 #ifndef MODERNIME_LEGACY_QUICK_PHRASE
+        // Fcitx trims syntax whitespace before decoding a value. Trim the
+        // encoded value, not its decoded text: quoted spaces are literal.
         const auto text = word == std::string::npos ? std::optional<std::string>{}
-            : fcitx::stringutils::unescapeForValue(std::string_view(line).substr(word));
+            : fcitx::stringutils::unescapeForValue(fcitx::stringutils::trimView(std::string_view(line).substr(word)));
 #else
         const auto text = std::optional<std::string>{};
         (void)word;

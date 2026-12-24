@@ -79,14 +79,14 @@ TextEditContext afterInsertion(TextEditContext context, std::string_view left, s
     context.before += left;
     context.after.insert(0, right);
     context.cursor += codepoints(left);
-    while (codepoints(context.before) > 256) {
+    while (codepoints(context.before) > kTextEditContextMaxChars) {
         std::size_t end = 1;
         while (end < context.before.size() && (static_cast<unsigned char>(context.before[end]) & 0xc0) == 0x80) ++end;
         context.before.erase(0, end);
     }
     std::size_t end = 0, count = 0;
     while (end < context.after.size()) {
-        if ((static_cast<unsigned char>(context.after[end]) & 0xc0) != 0x80 && ++count > 256) break;
+        if ((static_cast<unsigned char>(context.after[end]) & 0xc0) != 0x80 && ++count > kTextEditContextMaxChars) break;
         ++end;
     }
     context.after.resize(end);
@@ -105,6 +105,57 @@ bool insidePair(const TextEditContext &current, const TextEditContext &anchor) {
         --prefixChars;
     }
     return anchor.before.ends_with(std::string_view(current.before).substr(0, end));
+}
+
+// The client may report a commit with its cursor initially after the
+// closer, before processing the forwarded Left. Test the bounded document
+// itself, not whether the cursor is currently inside the pair.
+enum class PairDocumentEvidence { Unknown, Present, EmptyReport };
+
+std::size_t byteAtCodepoint(std::string_view text, std::size_t count) {
+    std::size_t i = 0;
+    while (i < text.size() && count > 0) {
+        --count;
+        ++i;
+        while (i < text.size() &&
+               (static_cast<unsigned char>(text[i]) & 0xc0) == 0x80) ++i;
+    }
+    return i;
+}
+
+PairDocumentEvidence pairDocumentEvidence(const TextEditContext &current,
+                                          const TextEditContext &anchor,
+                                          std::string_view document, bool endKnown) {
+    // A valid empty host report is explicit loss of the supplied text
+    // evidence. A clipped empty line or unknown window is not that report.
+    if (document.empty() && current.cursor == 0 && endKnown) {
+        return PairDocumentEvidence::EmptyReport;
+    }
+
+    const auto currentStart = current.cursor - codepoints(current.before);
+    const auto currentEnd = current.cursor + codepoints(current.after);
+    const auto anchorStart = anchor.cursor - codepoints(anchor.before);
+    // Fcitx supplies local offsets, not stable global document positions.
+    // Nonempty reports can only confirm a matching visible pair; a crop or
+    // repeated text elsewhere may look exactly like a deletion.
+    if (currentStart >= anchor.cursor || currentEnd <= anchor.cursor) {
+        return PairDocumentEvidence::Unknown;
+    }
+    const auto sharedStart = std::max(currentStart, anchorStart);
+    const auto prefixStart = byteAtCodepoint(document, sharedStart - currentStart);
+    const auto prefixEnd = byteAtCodepoint(document, anchor.cursor - currentStart);
+    const auto anchorPrefix = std::string_view(anchor.before).substr(
+        byteAtCodepoint(anchor.before, sharedStart - anchorStart));
+    if (document.substr(prefixStart, prefixEnd - prefixStart) != anchorPrefix) {
+        return PairDocumentEvidence::Unknown;
+    }
+    const auto remainder = document.substr(prefixEnd);
+    if (endKnown && codepoints(anchor.after) < kTextEditContextMaxChars) {
+        if (remainder.ends_with(anchor.after)) return PairDocumentEvidence::Present;
+    } else if (remainder.find(anchor.after) != std::string_view::npos) {
+        return PairDocumentEvidence::Present;
+    }
+    return PairDocumentEvidence::Unknown;
 }
 
 bool quoteIsOpenAtCursor(std::string_view before, std::string_view after,
@@ -516,16 +567,23 @@ bool ModernIMEController::checkRecentCommitDeletionFeedback(
     }
 
     if (k < 2 || sylls.empty()) {
-        // Single-character or English commits do not extract partial syllables:
-        // keep tracking while backspacing prefixes so deleting the entire word
-        // still triggers negative feedback when it reaches empty.
-        std::string prefix;
-        for (std::size_t len = chars.size() > 1 ? chars.size() - 1 : 0; len > 0; --len) {
-            prefix.clear();
-            for (std::size_t idx = 0; idx < len; ++idx) prefix += chars[idx];
-            if (matchesWindow(prefix)) {
+        // ASCII words do not extract partial syllables. Continue tracking
+        // strictly shorter edges of the currently verified remainder, not
+        // prefixes of the original word: Delete may remove its front and
+        // Backspace its tail, but an already deleted letter cannot reappear.
+        if (sylls.empty()) {
+            const std::string_view current = recentCommit_.currentText;
+            for (std::size_t len = current.empty() ? 0 : current.size() - 1; len > 0; --len) {
+                auto remaining = current.substr(0, len);
+                if (!matchesWindow(remaining)) {
+                    // A new front-deletion path requires prior observation of
+                    // this word in the surrounding document.
+                    if (!recentCommit_.sawDocumentText) continue;
+                    remaining = current.substr(current.size() - len);
+                    if (!matchesWindow(remaining)) continue;
+                }
                 recentCommit_.sawDocumentText = true;
-                recentCommit_.currentText = std::move(prefix);
+                recentCommit_.currentText = std::string(remaining);
                 recentCommit_.timestamp = now;
                 return false;
             }
@@ -576,7 +634,11 @@ void ModernIMEController::finalizeRecentCommitDeletion() {
         recentCommit_.valid = false;
         return;
     }
-    if (!recentCommit_.currentText.empty() &&
+    // Only aligned Chinese syllables support retained-fragment learning.
+    // An English/raw word may be edited in place; only deleting it entirely
+    // is evidence for the existing whole-word negative-feedback policy.
+    if (!recentCommit_.originalSyllables.empty() &&
+        !recentCommit_.currentText.empty() &&
         recentCommit_.currentText != recentCommit_.originalText) {
         provider_->onNegativeFeedback(recentCommit_.originalText,
                                      recentCommit_.originalPinyin);
@@ -635,6 +697,7 @@ void ModernIMEController::setContext(std::string before, std::string after,
     if (!availabilityChanged && !contentChanged) {
         return;
     }
+    invalidatePassedDigit();
 
     if (undoCommit_ && (availability != ContextAvailability::Valid ||
                        host_.textEditContext() != undoCommit_->expected)) undoCommit_.reset();
@@ -704,6 +767,19 @@ void ModernIMEController::appendFallbackContext(std::string_view text) {
 }
 
 bool ModernIMEController::handle(const KeyEvent &event) {
+    const bool previousBareDigit = std::exchange(passedBareDigit_, false);
+    const bool previousBareIpv4 = previousBareDigit && bareIpv4_.complete();
+    // The evidence belongs to one contiguous sequence of passed-through
+    // digits and dots, not to the host's document or any candidate.
+    if (!active() || sensitive_ || clipboardMode_ || auxiliaryInputActive() ||
+        candidateFiltering_ || !page_.preedit.empty() ||
+        contextAvailability_ != ContextAvailability::Unavailable ||
+        !options_.smartPunctuation || !options_.punctuationEnabled ||
+        !(event.kind == KeyKind::Digit ||
+          (event.kind == KeyKind::Punctuation && event.character == '.' &&
+           !options_.punctuationOverrides.contains('.')))) {
+        bareIpv4_ = {};
+    }
     if (event.kind == KeyKind::Toggle) {
         if (!options_.inputEnabled) {
             return false;
@@ -727,7 +803,7 @@ bool ModernIMEController::handle(const KeyEvent &event) {
     if (candidateFiltering_ && handleCandidateFilter(event)) return true;
     if (event.kind == KeyKind::ToggleTemporaryEnglish) {
         if (!options_.temporaryEnglishEnabled) return false;
-        if (temporaryEnglishMode()) return finishTemporaryEnglish(true);
+        if (literalInputMode()) return finishTemporaryEnglish(true);
         return openAuxiliaryInput(AuxiliaryInputMode::TemporaryEnglish, "");
     }
     if (event.kind == KeyKind::OpenComponentLookup) {
@@ -744,6 +820,8 @@ bool ModernIMEController::handle(const KeyEvent &event) {
         publishAuxiliaryPage(); return true;
     }
     if (auxiliaryInputActive()) return handleAuxiliaryInput(event);
+    if ((event.kind == KeyKind::Punctuation && beginStructuredLiteral(event.character)) ||
+        (event.kind == KeyKind::Digit && beginStructuredLiteral(event.digit))) return true;
     if (event.kind == KeyKind::StartClipboardSearch) {
         return clipboardMode_ && setClipboardQuery(clipboardQuery_, clipboardFavoritesOnly_);
     }
@@ -877,8 +955,11 @@ bool ModernIMEController::handle(const KeyEvent &event) {
         }
         refreshPage();
         return true;
-    case KeyKind::DeleteCandidate:
-        return removeCurrent();
+    case KeyKind::DeleteCandidate: {
+        bool refreshedStalePage = false;
+        const bool removed = removeCurrent(&refreshedStalePage);
+        return removed || refreshedStalePage;
+    }
     case KeyKind::CloseClipboard:
         if (!clipboardMode_) {
             return false;
@@ -936,11 +1017,27 @@ bool ModernIMEController::handle(const KeyEvent &event) {
         if (!clipboardMode_ && page_.preedit.empty()) {
             markAutoPairsNonEmpty();
         }
-        return page_.items.empty() ? commitRawPreedit(" ") : commitCurrent();
+        return page_.items.empty() ? commitRawPreedit(" ") : confirmKeyboardCandidate(page_.cursor);
     case KeyKind::Punctuation: {
         if (clipboardMode_) {
             return true;
         }
+        // An adjacent digit forwarded to a context-incapable client is a
+        // trustworthy key fact, not a fabricated surrounding-text window.
+        // Decimal/time separators and the slash after a complete canonical
+        // IPv4 run use it; ordinary fractions, dates and custom mappings
+        // retain their existing meaning.
+        if (previousBareDigit && !sensitive_ && options_.smartPunctuation &&
+            options_.punctuationEnabled && page_.preedit.empty() &&
+            contextAvailability_ == ContextAvailability::Unavailable &&
+            (event.character == '.' || event.character == ':' ||
+             (event.character == '/' && previousBareIpv4)) &&
+            !options_.punctuationOverrides.contains(event.character)) {
+            if (event.character == '.') bareIpv4_.dot();
+            markAutoPairsNonEmpty();
+            return false;
+        }
+        if (event.character == '.') bareIpv4_ = {};
         if (event.character == '_' && !compositionInput_.empty() && !clipboardMode_) {
             const auto mapping = options_.punctuationOverrides.find('_');
             const bool literal = !options_.punctuationEnabled ||
@@ -972,10 +1069,12 @@ bool ModernIMEController::handle(const KeyEvent &event) {
                 }
             }
         }
+        bool refreshedStalePage = false;
         if (options_.punctuationEnabled &&
-            commitPunctuation(event.character)) {
+            commitPunctuation(event.character, refreshedStalePage)) {
             return true;
         }
+        if (refreshedStalePage) return true;
         if (page_.preedit.empty()) {
             return false;
         }
@@ -985,8 +1084,8 @@ bool ModernIMEController::handle(const KeyEvent &event) {
             return false;
         }
         if (!page_.items.empty()) {
-            if (!commitCurrent()) {
-                return false;
+            if (!commitCurrent(&refreshedStalePage)) {
+                return refreshedStalePage;
             }
         } else if (!commitRawPreedit()) {
             return false;
@@ -995,13 +1094,20 @@ bool ModernIMEController::handle(const KeyEvent &event) {
         return true;
     }
     case KeyKind::Digit: {
+        if (!clipboardMode_ && page_.preedit.empty() && !sensitive_ &&
+            contextAvailability_ == ContextAvailability::Unavailable &&
+            event.digit >= '0' && event.digit <= '9') {
+            passedBareDigit_ = true;
+            if (options_.smartPunctuation && options_.punctuationEnabled)
+                bareIpv4_.digit(static_cast<unsigned>(event.digit - '0'));
+        }
         char triggerChar = 'v';
         char triggerDigit = '2';
         if (options_.clipboardTrigger.size() == 3 && options_.clipboardTrigger[1] == '+') {
             triggerChar = static_cast<char>(std::tolower(static_cast<unsigned char>(options_.clipboardTrigger[0])));
             triggerDigit = options_.clipboardTrigger[2];
         }
-        if (!options_.shuangpinMode && options_.clipboardEnabled &&
+        if (!sensitive_ && !options_.shuangpinMode && options_.clipboardEnabled &&
             compositionInput_.size() == 1 &&
             std::tolower(static_cast<unsigned char>(compositionInput_.front())) == triggerChar &&
             event.digit == triggerDigit) {
@@ -1051,7 +1157,7 @@ bool ModernIMEController::handle(const KeyEvent &event) {
         if (candidateIndex >= boundary.end) {
             return true;
         }
-        return select(candidateIndex);
+        return confirmKeyboardCandidate(candidateIndex);
     }
     case KeyKind::PreviousCandidate:
         if (!options_.arrowNavigation) {
@@ -1114,56 +1220,64 @@ bool ModernIMEController::handle(const KeyEvent &event) {
             return false;
         }
         return openClipboard();
-    case KeyKind::CommitFirstCharacter:
+    case KeyKind::CommitFirstCharacter: {
         if (clipboardMode_) {
             return true;
         }
-        if (options_.characterExtractionEnabled && extractCharacter(true)) {
+        bool refreshedStalePage = false;
+        if (options_.characterExtractionEnabled && extractCharacter(true, &refreshedStalePage)) {
             return true;
         }
+        if (refreshedStalePage) return true;
         if (!event.allowPunctuationFallback) {
             return true;
         }
-        if (options_.punctuationEnabled && commitPunctuation('[')) {
+        if (options_.punctuationEnabled && commitPunctuation('[', refreshedStalePage)) {
             return true;
         }
+        if (refreshedStalePage) return true;
         if (!page_.preedit.empty()) {
             const bool hasNoneCandidate = !page_.items.empty() &&
                 page_.items[0].source == core::CandidateSource::None;
             if (hasNoneCandidate) {
                 return false;
             }
-            if (!page_.items.empty() ? commitCurrent() : commitRawPreedit()) {
+            if (!page_.items.empty() ? commitCurrent(&refreshedStalePage) : commitRawPreedit()) {
                 host_.commit("[");
                 return true;
             }
         }
-        return false;
-    case KeyKind::CommitLastCharacter:
+        return refreshedStalePage;
+    }
+    case KeyKind::CommitLastCharacter: {
         if (clipboardMode_) {
             return true;
         }
-        if (options_.characterExtractionEnabled && extractCharacter(false)) {
+        bool refreshedStalePage = false;
+        if (options_.characterExtractionEnabled && extractCharacter(false, &refreshedStalePage)) {
             return true;
         }
+        if (refreshedStalePage) return true;
         if (!event.allowPunctuationFallback) {
             return true;
         }
-        if (options_.punctuationEnabled && commitPunctuation(']')) {
+        if (options_.punctuationEnabled && commitPunctuation(']', refreshedStalePage)) {
             return true;
         }
+        if (refreshedStalePage) return true;
         if (!page_.preedit.empty()) {
             const bool hasNoneCandidate = !page_.items.empty() &&
                 page_.items[0].source == core::CandidateSource::None;
             if (hasNoneCandidate) {
                 return false;
             }
-            if (!page_.items.empty() ? commitCurrent() : commitRawPreedit()) {
+            if (!page_.items.empty() ? commitCurrent(&refreshedStalePage) : commitRawPreedit()) {
                 host_.commit("]");
                 return true;
             }
         }
-        return false;
+        return refreshedStalePage;
+    }
     case KeyKind::Toggle:
     case KeyKind::UndoCommit:
     case KeyKind::ToggleTemporaryEnglish:
@@ -1180,6 +1294,12 @@ bool ModernIMEController::handle(const KeyEvent &event) {
 }
 
 bool ModernIMEController::select(const core::CandidateSelectionRequest &request) {
+    bool refreshedStalePage = false;
+    return selectCandidate(request, &refreshedStalePage);
+}
+
+bool ModernIMEController::selectCandidate(const core::CandidateSelectionRequest &request,
+                                          bool *refreshedStalePage) {
     if (!active()) {
         return false;
     }
@@ -1198,6 +1318,7 @@ bool ModernIMEController::select(const core::CandidateSelectionRequest &request)
         return false;
     }
 
+    if (structuredLiteralMode()) return finishTemporaryEnglish(true);
     if (auxiliaryInputActive()) {
         const auto text = page_.items[request.globalIndex].text;
         markAutoPairsNonEmpty();
@@ -1224,8 +1345,19 @@ bool ModernIMEController::select(const core::CandidateSelectionRequest &request)
         const auto editContext = !sensitive_ && options_.undoCommitEnabled
             ? host_.textEditContext() : std::nullopt;
         const auto originalInput = compositionInput_;
-        auto outcome = provider_->selectConfirmed(request, providerGeneration_);
+        const auto originalRawInput = page_.rawInput;
+        const auto originalDisplayGeneration = displayGeneration_;
+        const auto originalProviderGeneration = providerGeneration_;
+        auto outcome = provider_->selectConfirmed(request, originalProviderGeneration);
         if (!outcome.has_value()) {
+            // Resource changes can revoke a published provider page while the
+            // controller still displays it. Reject the old identity, but
+            // publish the new page only for the same live composition. Never
+            // try the old index a second time against the new generation.
+            if (refreshedStalePage) {
+                *refreshedStalePage = refreshRejectedProviderPage(
+                    originalInput, originalRawInput, originalDisplayGeneration, originalProviderGeneration);
+            }
             return false;
         }
         if (outcome->action == core::SelectionAction::OpenClipboard) {
@@ -1308,6 +1440,16 @@ bool ModernIMEController::select(const core::CandidateSelectionRequest &request)
 }
 
 bool ModernIMEController::select(std::size_t index) {
+    return selectCandidate(index, nullptr);
+}
+
+bool ModernIMEController::confirmKeyboardCandidate(std::size_t index) {
+    bool refreshedStalePage = false;
+    const bool selected = selectCandidate(index, &refreshedStalePage);
+    return selected || refreshedStalePage;
+}
+
+bool ModernIMEController::selectCandidate(std::size_t index, bool *refreshedStalePage) {
     if (!active() || index >= page_.items.size()) {
         return false;
     }
@@ -1319,12 +1461,38 @@ bool ModernIMEController::select(std::size_t index) {
     req.displayGeneration = displayGeneration_;
     req.globalIndex = index;
     req.expected = core::candidateIdentity(page_.items[index], page_);
-    return select(req);
+    return selectCandidate(req, refreshedStalePage);
+}
+
+bool ModernIMEController::refreshRejectedProviderPage(const std::string &originalInput,
+                                                      const std::string &originalRawInput,
+                                                      std::uint64_t originalDisplayGeneration,
+                                                      std::uint64_t originalProviderGeneration) {
+    if (originalInput.empty() || originalRawInput != originalInput ||
+        compositionInput_ != originalInput ||
+        displayGeneration_ != originalDisplayGeneration ||
+        providerGeneration_ != originalProviderGeneration) {
+        return false;
+    }
+    const auto &latest = provider_->page();
+    if (latest.generation == originalProviderGeneration ||
+        latest.rawInput != originalRawInput || compositionInput_ != originalInput ||
+        displayGeneration_ != originalDisplayGeneration ||
+        providerGeneration_ != originalProviderGeneration) {
+        return false;
+    }
+    publishProviderPage();
+    return true;
 }
 
 bool ModernIMEController::extractCharacter(bool firstChar) {
+    bool refreshedStalePage = false;
+    return extractCharacter(firstChar, &refreshedStalePage);
+}
+
+bool ModernIMEController::extractCharacter(bool firstChar, bool *refreshedStalePage) {
     finalizeRecentCommitDeletion();
-    if (!active() || clipboardMode_ || page_.items.empty() || provider_ == nullptr) {
+    if (!active() || clipboardMode_ || structuredLiteralMode() || page_.items.empty() || provider_ == nullptr) {
         return false;
     }
     if (page_.cursor >= page_.items.size() ||
@@ -1332,8 +1500,33 @@ bool ModernIMEController::extractCharacter(bool firstChar) {
         return false;
     }
     const auto candidateIndex = page_.cursor;
+    const auto originalInput = compositionInput_;
+    const auto originalRawInput = page_.rawInput;
+    const auto originalDisplayGeneration = displayGeneration_;
+    const auto originalProviderGeneration = providerGeneration_;
+    const auto refreshIfStale = [&]() {
+        if (refreshedStalePage) {
+            *refreshedStalePage = refreshRejectedProviderPage(
+                originalInput, originalRawInput, originalDisplayGeneration, originalProviderGeneration);
+        }
+    };
+    // Extraction receives an index rather than a selection request. An
+    // independently refreshed provider must never interpret our old index.
+    const auto &latest = provider_->page();
+    if (latest.generation != originalProviderGeneration) {
+        refreshIfStale();
+        return false;
+    }
+    if (candidateIndex >= latest.items.size() ||
+        (!originalRawInput.empty() && originalRawInput != originalInput) ||
+        latest.rawInput != originalRawInput ||
+        core::candidateIdentity(latest.items[candidateIndex], latest) !=
+            core::candidateIdentity(page_.items[candidateIndex], page_)) {
+        return false;
+    }
     std::string committedText;
     if (!provider_->extractCharacter(candidateIndex, firstChar, &committedText)) {
+        refreshIfStale();
         return false;
     }
     markAutoPairsNonEmpty();
@@ -1355,27 +1548,63 @@ bool ModernIMEController::extractCharacter(bool firstChar) {
 }
 
 bool ModernIMEController::removeCurrent() {
-    if (!active() || clipboardMode_ || page_.items.empty() ||
-        provider_ == nullptr) {
+    bool refreshedStalePage = false;
+    return removeCurrent(&refreshedStalePage);
+}
+
+bool ModernIMEController::removeCurrent(bool *refreshedStalePage) {
+    if (!active() || sensitive_ || !options_.learningEnabled || clipboardMode_ ||
+        structuredLiteralMode() || page_.items.empty() || provider_ == nullptr ||
+        page_.cursor >= page_.items.size()) {
         return false;
     }
-    if (page_.cursor >= page_.items.size() ||
-        page_.items[page_.cursor].source == core::CandidateSource::None) {
+    const auto &item = page_.items[page_.cursor];
+    if (item.source == core::CandidateSource::None ||
+        item.source == core::CandidateSource::Command ||
+        item.source == core::CandidateSource::EnglishDefinition ||
+        item.commitRole == core::CommitCandidateRole::Generated) {
         return false;
     }
-    if (!provider_->remove(page_.cursor)) {
+    const auto candidateIndex = page_.cursor;
+    const auto originalInput = compositionInput_;
+    const auto originalRawInput = page_.rawInput;
+    const auto originalDisplayGeneration = displayGeneration_;
+    const auto originalProviderGeneration = providerGeneration_;
+    const auto refreshIfStale = [&]() {
+        if (refreshedStalePage) {
+            *refreshedStalePage = refreshRejectedProviderPage(
+                originalInput, originalRawInput, originalDisplayGeneration, originalProviderGeneration);
+        }
+    };
+    // Forgetting a word is also an index-only operation. Validate the current
+    // provider's exact identity before any write, not just an old cursor.
+    const auto &latest = provider_->page();
+    if (latest.generation != originalProviderGeneration) {
+        refreshIfStale();
+        return false;
+    }
+    if (candidateIndex >= latest.items.size() ||
+        (!originalRawInput.empty() && originalRawInput != originalInput) ||
+        latest.rawInput != originalRawInput ||
+        core::candidateIdentity(latest.items[candidateIndex], latest) !=
+            core::candidateIdentity(item, page_)) {
+        return false;
+    }
+    if (!provider_->remove(candidateIndex)) {
+        refreshIfStale();
         return false;
     }
     publishProviderPage();
     return true;
 }
 
-bool ModernIMEController::commitPunctuation(char ascii) {
+bool ModernIMEController::commitPunctuation(char ascii, bool &refreshedStalePage) {
     const auto override = options_.punctuationOverrides.find(ascii);
     const bool asciiContext = endsWithAsciiAlnum(contextBefore_, contextAfter_) ||
         (options_.smartPunctuation && inAsciiToken(contextBefore_, contextAfter_));
     if (override == options_.punctuationOverrides.end() &&
-        options_.autoPairPunctuation && editPairedPunctuation(ascii)) return true;
+        options_.autoPairPunctuation && editPairedPunctuation(ascii, refreshedStalePage)) return true;
+    if (refreshedStalePage) return false;
     // Punctuation inside an ASCII run stays half-width so inputs such as
     // "3.14", "1,000" and English fragments survive. During composition the
     // pending candidate decides: committing Chinese goes with full-width,
@@ -1428,7 +1657,7 @@ bool ModernIMEController::commitPunctuation(char ascii) {
         if (hasNoneCandidate) {
             return false;
         }
-        const bool committed = !page_.items.empty() ? commitCurrent()
+        const bool committed = !page_.items.empty() ? commitCurrent(&refreshedStalePage)
                                                     : commitRawPreedit();
         if (!committed) {
             return false;
@@ -1448,7 +1677,7 @@ bool ModernIMEController::commitPunctuation(char ascii) {
     return true;
 }
 
-bool ModernIMEController::editPairedPunctuation(char ascii) {
+bool ModernIMEController::editPairedPunctuation(char ascii, bool &refreshedStalePage) {
     if (sensitive_) return false;
     const auto context = host_.textEditContext();
     if (context) {
@@ -1467,7 +1696,7 @@ bool ModernIMEController::editPairedPunctuation(char ascii) {
         const auto &item = page_.items[page_.cursor];
         if (item.source == core::CandidateSource::None ||
             (item.consumedInputBytes && item.consumedInputBytes < compositionInput_.size())) return false;
-        return commitCurrent();
+        return commitCurrent(&refreshedStalePage);
     };
     if (!autoPairs_.empty()) {
         const auto pair = autoPairs_.back();
@@ -1485,6 +1714,7 @@ bool ModernIMEController::editPairedPunctuation(char ascii) {
             }
             return host_.stepOverFallback(pair.closer);
         }
+        if (refreshedStalePage) return false;
     }
     const bool hasPendingChineseCandidate =
         !page_.preedit.empty() && !page_.items.empty() &&
@@ -1519,7 +1749,7 @@ bool ModernIMEController::editPairedPunctuation(char ascii) {
         } else {
             committedPendingText = compositionInput_.empty() ? page_.preedit : compositionInput_;
         }
-        if (!commitCurrent()) return false;
+        if (!commitCurrent(&refreshedStalePage)) return false;
     }
     auto insertion = host_.textEditContext();
     if (!committedPendingText.empty() && preCommitContext &&
@@ -1562,7 +1792,39 @@ bool ModernIMEController::eraseEmptyPair() {
     return true;
 }
 
+bool ModernIMEController::tracksPairDocument() const {
+    return !sensitive_ && std::any_of(autoPairs_.begin(), autoPairs_.end(),
+        [](const auto &pair) { return pair.expected.has_value(); });
+}
+
+void ModernIMEController::observePairDocument(const PairDocumentObservation &observation) {
+    if (sensitive_ || autoPairs_.empty() || !observation.contiguous) return;
+    const auto &current = observation.context;
+    const auto document = current.before + current.after;
+    for (auto pair = autoPairs_.begin(); pair != autoPairs_.end(); ++pair) {
+        if (!pair->expected) continue;
+        switch (pairDocumentEvidence(current, *pair->expected, document,
+                                     observation.rightEdgeVisible)) {
+        case PairDocumentEvidence::Present:
+            pair->documentConfirmed = true;
+            break;
+        case PairDocumentEvidence::EmptyReport:
+            if (pair->documentConfirmed) {
+                // A real empty surrounding-text report breaks the evidence
+                // for the previously confirmed pair. Do not let a later
+                // identical window revive possibly stale ownership.
+                autoPairs_.erase(pair, autoPairs_.end());
+                return;
+            }
+            break;
+        case PairDocumentEvidence::Unknown:
+            break;
+        }
+    }
+}
+
 void ModernIMEController::invalidateTextActions() {
+    invalidatePassedDigit();
     autoPairs_.clear();
     undoCommit_.reset();
     pendingNoContextDelete_.active = false;
@@ -1597,6 +1859,7 @@ bool ModernIMEController::undoLastCommit() {
         refreshPage();
         return false;
     }
+    if (provider_) provider_->onCommitUndone(undo.candidate, undo.rawInput);
     std::string restoredBefore = undo.expected.before;
     if (restoredBefore.ends_with(undo.candidate.text)) {
         restoredBefore.resize(restoredBefore.size() - undo.candidate.text.size());
@@ -1635,16 +1898,29 @@ bool ModernIMEController::commitRawPreedit(std::string_view suffix) {
             std::chrono::system_clock::now().time_since_epoch()).count();
         provider_->onCommitEvent(event);
         if (options_.learningEnabled && suffix.empty() &&
-            contextAvailability_ != ContextAvailability::Valid &&
             core::decideCommitLearning(event, false) == core::CommitLearningDecision::Record) {
-            std::size_t codepoints = 0;
-            for (unsigned char ch : event.text) {
-                if ((ch & 0xC0) != 0x80) ++codepoints;
-            }
-            if (codepoints > 0) {
-                pendingNoContextDelete_ = {event.text, event.fullPinyin, contextBefore_,
-                                           contextAfter_, codepoints, 0, {}, {},
-                                           std::chrono::steady_clock::now(), true};
+            if (contextAvailability_ == ContextAvailability::Valid) {
+                // Raw Enter does not own an undo action. Only a recordable
+                // literal English word may use the existing document-backed
+                // whole-word deletion feedback; the host must prove the edit.
+                if (!core::canonicalEnglishSelectionWord(event.text, event.fullPinyin).empty()) {
+                    core::CandidateItem rawItem;
+                    rawItem.text = event.text;
+                    rawItem.fullPinyin = event.fullPinyin;
+                    rawItem.source = core::CandidateSource::Raw;
+                    rawItem.commitRole = core::CommitCandidateRole::Raw;
+                    initRecentCommit(rawItem, contextBefore_, contextAfter_);
+                }
+            } else {
+                std::size_t codepoints = 0;
+                for (unsigned char ch : event.text) {
+                    if ((ch & 0xC0) != 0x80) ++codepoints;
+                }
+                if (codepoints > 0) {
+                    pendingNoContextDelete_ = {event.text, event.fullPinyin, contextBefore_,
+                                               contextAfter_, codepoints, 0, {}, {},
+                                               std::chrono::steady_clock::now(), true};
+                }
             }
         }
     }
@@ -1694,12 +1970,14 @@ void ModernIMEController::reset() {
 }
 
 void ModernIMEController::resetPreedit() {
+    invalidatePassedDigit();
     // GTK may reset its IM context when processing our forwarded cursor key.
     // Keep owned pairs until the next edit validates current surrounding text;
     // focus/mode changes still use reset() to discard all text actions.
     undoCommit_.reset();
     displayGeneration_++;
     recentCommit_.valid = false;
+    pendingNoContextDelete_.active = false;
     contextAvailability_ = ContextAvailability::Unavailable;
     fallbackContextBefore_.clear();
     if (provider_ != nullptr) {
@@ -1718,7 +1996,7 @@ void ModernIMEController::setSensitive(bool sensitive) {
     if (sensitive_) {
         if (candidateFiltering_) clearCandidateFilter();
         if (auxiliaryInputActive()) cancelAuxiliaryInput();
-        if (clipboardSearching_) clearComposition();
+        if (clipboardMode_) clearComposition();
         invalidateTextActions();
         recentCommit_.valid = false;
         contextAvailability_ = ContextAvailability::Invalidated;
@@ -1750,16 +2028,23 @@ void ModernIMEController::setSensitive(bool sensitive) {
 }
 
 void ModernIMEController::setOptions(ControllerOptions options) {
+    invalidatePassedDigit();
     if (options.autoPairPunctuation != options_.autoPairPunctuation ||
         options.punctuationEnabled != options_.punctuationEnabled ||
         options.punctuationOverrides != options_.punctuationOverrides ||
         options.undoCommitEnabled != options_.undoCommitEnabled) invalidateTextActions();
     options_ = options;
-    if (temporaryEnglishMode() && !options_.temporaryEnglishEnabled) finishTemporaryEnglish(true);
+    if ((literalInputMode() && !options_.temporaryEnglishEnabled) ||
+        (structuredLiteralMode() && (!options_.smartPunctuation ||
+                                     !options_.punctuationEnabled || options_.shuangpinMode)))
+        finishTemporaryEnglish(true);
     if ((auxiliaryMode_ == AuxiliaryInputMode::ComponentLookup && !options_.componentLookupEnabled) ||
         (auxiliaryMode_ == AuxiliaryInputMode::Calculator && !options_.calculatorEnabled) ||
         (auxiliaryMode_ == AuxiliaryInputMode::Symbols && !options_.symbolSearchEnabled)) cancelAuxiliaryInput();
-    if (!options_.learningEnabled) { recentCommit_.valid = false; }
+    if (!options_.learningEnabled) {
+        recentCommit_.valid = false;
+        pendingNoContextDelete_.active = false;
+    }
     if (provider_ != nullptr && !sensitive_) {
         provider_->setLearningEnabled(options_.learningEnabled);
         provider_->setContextLearningEnabled(options_.contextLearningEnabled);
@@ -2018,7 +2303,68 @@ void ModernIMEController::refreshPage() {
     host_.publishPage(page_);
 }
 
-bool ModernIMEController::openAuxiliaryInput(AuxiliaryInputMode mode, std::string_view seed) {
+bool ModernIMEController::beginStructuredLiteral(char continuation) {
+    if (sensitive_ || clipboardMode_ || candidateFiltering_ ||
+        !options_.smartPunctuation || !options_.punctuationEnabled ||
+        !options_.temporaryEnglishEnabled || options_.shuangpinMode ||
+        options_.punctuationOverrides.contains(continuation) ||
+        compositionInput_.empty() || compositionCursor_ != compositionInput_.size() ||
+        page_.cursor != 0) return false;
+
+    // Deliberately require explicit structure rather than guessing whether a
+    // bare lower-case word is pinyin or English. In particular nihao, and
+    // Chinese +/-/= paging keep their existing meaning.
+    const auto letter = [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    };
+    if (!std::all_of(compositionInput_.begin(), compositionInput_.end(), letter)) return false;
+    std::string lower = compositionInput_;
+    for (auto &c : lower) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    const bool webPrefix = (continuation == '.' && lower == "www") ||
+        (continuation == ':' && (lower == "http" || lower == "https" || lower == "ftp"));
+
+    bool fullLiteral = false;
+    if (!page_.items.empty()) {
+        const auto id = core::candidateIdentity(page_.items.front(), page_);
+        fullLiteral = id.action == core::SelectionAction::CommitText &&
+            id.text == compositionInput_ && id.consumedInputBytes == compositionInput_.size() &&
+            (id.role == core::CommitCandidateRole::English || id.role == core::CommitCandidateRole::Raw);
+    }
+    const bool explicitUppercase = compositionInput_ != lower;
+    const bool expression = fullLiteral && explicitUppercase &&
+        (continuation == '+' || continuation == '-' || continuation == '=' ||
+         continuation == '/' || continuation == '*');
+    // Digits after an explicit, full-span uppercase literal are part of
+    // that identifier (USB3/IPv6), not a Chinese candidate number. A moved
+    // candidate cursor, ordinary lowercase pinyin and disabled smart mode
+    // keep their original selection semantics through the gates above.
+    const bool identifierNumber = fullLiteral && explicitUppercase &&
+        continuation >= '0' && continuation <= '9';
+    // Do not steal a genuine Chinese/mixed lexical, user-dictionary,
+    // macro or other nonliteral option explicitly addressed by this digit.
+    // Match the same physical page boundary used by actual digit selection.
+    if (identifierNumber && options_.numberSelection &&
+        continuation >= '1' && continuation <= '9') {
+        const auto boundary = currentPageBoundary();
+        const auto index = boundary.begin + static_cast<std::size_t>(continuation - '1');
+        if (index < boundary.end) {
+            const auto target = core::candidateIdentity(page_.items[index], page_);
+            if (target.action != core::SelectionAction::CommitText ||
+                (target.role != core::CommitCandidateRole::Raw &&
+                 target.role != core::CommitCandidateRole::English) ||
+                !isAsciiText(target.text)) return false;
+        }
+    }
+    if (!webPrefix && !(fullLiteral && continuation == '@') && !expression &&
+        !identifierNumber) return false;
+    std::string initial = compositionInput_;
+    initial.push_back(continuation);
+    return openAuxiliaryInput(AuxiliaryInputMode::StructuredLiteral,
+                              compositionInput_, std::move(initial));
+}
+
+bool ModernIMEController::openAuxiliaryInput(AuxiliaryInputMode mode, std::string_view seed,
+                                             std::string initialInput) {
     if (sensitive_ || auxiliaryInputActive() || clipboardMode_ ||
         (!compositionInput_.empty() && compositionInput_ != seed)) return false;
     finalizeRecentCommitDeletion();
@@ -2026,7 +2372,7 @@ bool ModernIMEController::openAuxiliaryInput(AuxiliaryInputMode mode, std::strin
     if (provider_) { provider_->resetCommitHistory(); provider_->reset(); }
     input_.clear(); compositionInput_.clear(); compositionCursor_ = 0;
     auxiliaryMode_ = mode;
-    auxiliaryInput_.clear(); auxiliaryCursor_ = 0;
+    auxiliaryInput_ = std::move(initialInput); auxiliaryCursor_ = auxiliaryInput_.size();
     publishAuxiliaryPage();
     return true;
 }
@@ -2049,6 +2395,16 @@ void ModernIMEController::publishAuxiliaryPage() {
         auxiliaryMode_ == AuxiliaryInputMode::Calculator ? "计算：" :
         auxiliaryMode_ == AuxiliaryInputMode::Symbols ? (symbolsFavoritesOnly_ ? "收藏符号：" : "符号：") : "";
     page_.preedit = std::string(prefix) + auxiliaryInput_;
+    if (structuredLiteralMode() && !auxiliaryInput_.empty()) {
+        core::CandidateItem item;
+        item.text = auxiliaryInput_;
+        item.source = core::CandidateSource::Raw;
+        // Whole literal commits through the auxiliary path, never word
+        // learning, correction feedback or provider selection.
+        item.commitRole = core::CommitCandidateRole::Generated;
+        item.consumedInputBytes = auxiliaryInput_.size();
+        page_.items.push_back(std::move(item));
+    }
     if (auxiliaryMode_ == AuxiliaryInputMode::ComponentLookup) {
         const auto &lookup = ensureComponentLookup();
         if (lookup) {
@@ -2099,17 +2455,21 @@ void ModernIMEController::publishAuxiliaryPage() {
 }
 
 bool ModernIMEController::finishTemporaryEnglish(bool commitText) {
-    if (!temporaryEnglishMode()) return false;
+    if (!literalInputMode()) return false;
     const auto text = auxiliaryInput_;
     fallbackContextBefore_.clear();
     clearComposition();
-    if (commitText && !text.empty()) host_.commit(text);
+    if (commitText && !text.empty()) {
+        markAutoPairsNonEmpty();
+        host_.commit(text);
+    }
     return true;
 }
 
 void ModernIMEController::prepareForApplicationShortcut() {
+    invalidatePassedDigit();
     if (candidateFiltering_) clearCandidateFilter();
-    if (temporaryEnglishMode()) finishTemporaryEnglish(true);
+    if (literalInputMode()) finishTemporaryEnglish(true);
     else cancelAuxiliaryInput();
 }
 
@@ -2166,12 +2526,12 @@ bool ModernIMEController::handleCandidateFilter(const KeyEvent &event) {
     }
     if ((event.kind == KeyKind::Space || event.kind == KeyKind::Enter) && page_.items.empty()) return true;
     // Candidate selection, paging and navigation keep their existing paths.
-    if (event.kind == KeyKind::Enter) { select(page_.cursor); return true; }
+    if (event.kind == KeyKind::Enter) { confirmKeyboardCandidate(page_.cursor); return true; }
     return false;
 }
 
 bool ModernIMEController::handleAuxiliaryInput(const KeyEvent &event) {
-    if (!temporaryEnglishMode()) {
+    if (!literalInputMode()) {
         if (event.kind == KeyKind::Space || event.kind == KeyKind::Enter ||
             (auxiliaryMode_ == AuxiliaryInputMode::Calculator && event.kind == KeyKind::Character && event.character == '=')) {
             select(page_.cursor); return true;
@@ -2202,11 +2562,30 @@ bool ModernIMEController::handleAuxiliaryInput(const KeyEvent &event) {
         if (event.kind == KeyKind::NextPage) return movePage(1);
     }
     switch (event.kind) {
-    case KeyKind::Character:
+    case KeyKind::Character: {
         if (event.character < 0x21 || event.character > 0x7e) return false;
-        if (auxiliaryInput_.size() < (auxiliaryMode_ == AuxiliaryInputMode::Calculator ? 512U : 128U))
+        if (structuredLiteralMode() &&
+            (options_.punctuationOverrides.contains(event.character) ||
+             (event.character == '_' && options_.underscoreStyle == core::UnderscoreStyle::Chinese))) {
+            finishTemporaryEnglish(true);
+            return handle({KeyKind::Punctuation, event.character});
+        }
+        const auto limit = (auxiliaryMode_ == AuxiliaryInputMode::Calculator ||
+                            structuredLiteralMode()) ? 512U : 128U;
+        if (auxiliaryInput_.size() < limit) {
             auxiliaryInput_.insert(auxiliaryCursor_++, 1, event.character);
+        } else if (structuredLiteralMode()) {
+            // Bound the editable token without silently dropping the key.
+            // Commit at its exact insertion position, not at the end.
+            auto text = auxiliaryInput_;
+            text.insert(auxiliaryCursor_, 1, event.character);
+            clearComposition();
+            markAutoPairsNonEmpty();
+            host_.commit(text);
+            return true;
+        }
         break;
+    }
     case KeyKind::Digit:
         if (auxiliaryMode_ != AuxiliaryInputMode::Calculator) return false;
         if (auxiliaryInput_.size() < 512) auxiliaryInput_.insert(auxiliaryCursor_++, 1, event.digit);
@@ -2214,9 +2593,11 @@ bool ModernIMEController::handleAuxiliaryInput(const KeyEvent &event) {
     case KeyKind::Backspace:
         if (auxiliaryInput_.empty()) { cancelAuxiliaryInput(); return true; }
         if (auxiliaryCursor_) auxiliaryInput_.erase(--auxiliaryCursor_, 1);
+        if (structuredLiteralMode() && auxiliaryInput_.empty()) { cancelAuxiliaryInput(); return true; }
         break;
     case KeyKind::DeleteForward:
         if (auxiliaryCursor_ < auxiliaryInput_.size()) auxiliaryInput_.erase(auxiliaryCursor_, 1);
+        if (structuredLiteralMode() && auxiliaryInput_.empty()) { cancelAuxiliaryInput(); return true; }
         break;
     case KeyKind::MoveCompositionLeft:
     case KeyKind::PreviousCandidate:
@@ -2227,8 +2608,12 @@ bool ModernIMEController::handleAuxiliaryInput(const KeyEvent &event) {
         if (auxiliaryCursor_ < auxiliaryInput_.size()) ++auxiliaryCursor_;
         break;
     case KeyKind::Enter: return finishTemporaryEnglish(true);
-    case KeyKind::Space:
-        finishTemporaryEnglish(true); host_.commit(" "); return true;
+    case KeyKind::Space: {
+        const bool explicitMode = temporaryEnglishMode();
+        finishTemporaryEnglish(true);
+        if (explicitMode) host_.commit(" ");
+        return true;
+    }
     case KeyKind::Escape: cancelAuxiliaryInput(); return true;
     default: return false;
     }
@@ -2258,7 +2643,7 @@ void ModernIMEController::updatePreeditCursor() {
 }
 
 bool ModernIMEController::openClipboard() {
-    if (!active() || !options_.clipboardEnabled) {
+    if (!active() || sensitive_ || !options_.clipboardEnabled) {
         return false;
     }
 
@@ -2307,14 +2692,14 @@ void ModernIMEController::publishClipboardPage() {
     host_.publishPage(page_);
 }
 
-bool ModernIMEController::commitCurrent() {
+bool ModernIMEController::commitCurrent(bool *refreshedStalePage) {
     if (page_.items.empty() || page_.cursor >= page_.items.size()) {
         return false;
     }
     if (page_.items[page_.cursor].source == core::CandidateSource::None) {
         return false;
     }
-    return select(page_.cursor);
+    return selectCandidate(page_.cursor, refreshedStalePage);
 }
 
 } // namespace modernime::fcitx5

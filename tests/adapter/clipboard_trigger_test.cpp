@@ -177,10 +177,15 @@ void testAsyncClipboardPageLifecycle() {
     controller.handle({KeyKind::OpenClipboard, 0, 0});
     controller.setSensitive(true);
     controller.setClipboardSnapshot(ready, ClipboardAvailability::Ready);
-    assertTrue(controller.page().items[0].text == "(正在读取剪贴板…)", "sensitive context does not refresh Loading page");
+    assertTrue(!controller.clipboardMode() && controller.page().items.empty(),
+               "sensitive transition closes Loading page and completion cannot reopen it");
     controller.setSensitive(false);
     controller.setClipboardSnapshot(ready, ClipboardAvailability::Ready);
-    assertTrue(controller.page().items[0].text == "loaded text", "same completion snapshot can refresh after sensitive interval");
+    assertTrue(!controller.clipboardMode() && controller.page().items.empty(),
+               "leaving sensitivity does not restore the old clipboard page");
+    assertTrue(controller.handle({KeyKind::OpenClipboard, 0, 0}) &&
+               controller.page().items[0].text == "loaded text",
+               "same completion snapshot is available on explicit reopen after sensitive interval");
 }
 
 } // namespace

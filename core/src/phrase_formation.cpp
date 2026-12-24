@@ -187,6 +187,24 @@ std::optional<FormedPhrase> PhraseFormationTracker::recordFinalSelection(
     return fp;
 }
 
+void PhraseFormationTracker::undoPartialSelection(
+    std::string_view text, std::string_view fullPinyin,
+    std::string_view rawInput, std::size_t consumedBytes) {
+    if (intraSegments_.empty()) return;
+    const auto &last = intraSegments_.back();
+    const auto raw = rawInput.substr(0, consumedBytes);
+    const auto reading = fullPinyin.empty() ? raw : fullPinyin;
+    if (last.text != text || last.fullPinyin != reading ||
+        last.consumedBytes != consumedBytes || last.rawKeystrokes != raw) {
+        // The transient history no longer describes this reversal (e.g. it
+        // was invalidated by a resource change). Do not reuse uncertain keys.
+        cancelComposition();
+        return;
+    }
+    intraSegments_.pop_back();
+    if (intraSegments_.empty()) initialCompositionRawInput_.clear();
+}
+
 void PhraseFormationTracker::cancelComposition() {
     intraSegments_.clear();
     initialCompositionRawInput_.clear();

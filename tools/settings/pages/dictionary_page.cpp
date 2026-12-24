@@ -42,6 +42,12 @@ void setTarget(GtkWidget *widget, std::string_view target) {
 }
 
 
+// The normalized key identifies the entry; the original syllable boundaries
+// are user-visible reading data and must survive a settings round trip.
+const std::string &dictionaryInputKey(const pinyin::UserDictionaryEntry &entry) {
+    return entry.rawPinyin.empty() ? entry.pinyin : entry.rawPinyin;
+}
+
 struct DictionaryDialogState final {
     GtkWidget *pinyin = nullptr;
     GtkWidget *phrase = nullptr;
@@ -105,9 +111,10 @@ void suggestDictionaryReading(DictionaryDialogState *state) {
     if (state->pronunciation) suggestion = state->pronunciation->suggest(phrase);
     // Previously saved personal pronunciations take precedence over guesses.
     for (const auto &entry : state->existing) {
+        const auto &reading = dictionaryInputKey(entry);
         if (entry.phrase == phrase &&
-            std::find(suggestion.readings.begin(), suggestion.readings.end(), entry.pinyin) == suggestion.readings.end()) {
-            suggestion.readings.insert(suggestion.readings.begin(), entry.pinyin);
+            std::find(suggestion.readings.begin(), suggestion.readings.end(), reading) == suggestion.readings.end()) {
+            suggestion.readings.insert(suggestion.readings.begin(), reading);
             suggestion.approximate = false;
         }
     }
@@ -663,7 +670,7 @@ public:
                 GtkTreeIter iterator;
                 gtk_list_store_append(owner.dictionaryStore, &iterator);
                 gtk_list_store_set(owner.dictionaryStore, &iterator, 0,
-                                   entry.pinyin.c_str(), 1, entry.phrase.c_str(),
+                                   dictionaryInputKey(entry).c_str(), 1, entry.phrase.c_str(),
                                    2, weight.str().c_str(), 3,
                                    static_cast<guint>(sourceIndex), -1);
                 ++ctx->nextIndex;
@@ -926,7 +933,7 @@ private:
             impl->parentWindow(), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING,
             GTK_BUTTONS_YES_NO, "删除“%s”？", entries[*selected].phrase.c_str());
         gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog),
-            "读音 / 输入键：%s\n仅删除这个个人词条，学习记录仍保留。", entries[*selected].pinyin.c_str());
+            "读音 / 输入键：%s\n仅删除这个个人词条，学习记录仍保留。", dictionaryInputKey(entries[*selected]).c_str());
         gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_NO);
         setDialogResponseAccessibility(GTK_DIALOG(dialog), GTK_RESPONSE_YES,
                                        "删除", "删除选中的个人词典词条");
@@ -1311,7 +1318,7 @@ private:
         const auto index = selectedIndex();
         if (detailTitle) {
             const auto summary = index
-                ? dictionaryEntries[*index].phrase + "（" + dictionaryEntries[*index].pinyin + "）"
+                ? dictionaryEntries[*index].phrase + "（" + dictionaryInputKey(dictionaryEntries[*index]) + "）"
                 : std::string("未选择词条");
             gtk_label_set_text(GTK_LABEL(detailTitle), summary.c_str());
         }
@@ -1559,7 +1566,7 @@ private:
                 gtk_entry_set_text(GTK_ENTRY(phrase), it->second.phrase.c_str());
                 gtk_spin_button_set_value(GTK_SPIN_BUTTON(weight), it->second.weight);
             } else {
-                gtk_entry_set_text(GTK_ENTRY(pinyin), entry.pinyin.c_str());
+                gtk_entry_set_text(GTK_ENTRY(pinyin), dictionaryInputKey(entry).c_str());
                 gtk_entry_set_text(GTK_ENTRY(phrase), entry.phrase.c_str());
                 gtk_spin_button_set_value(GTK_SPIN_BUTTON(weight), entry.weight);
             }
@@ -1607,7 +1614,7 @@ private:
         for (std::size_t index = 0; index < state->existing.size(); ++index) {
             if (!selected.has_value() || index != *selected) {
                 const auto &entry = state->existing[index];
-                if (!dictionary.upsert(entry.pinyin, entry.phrase,
+                if (!dictionary.upsert(dictionaryInputKey(entry), entry.phrase,
                                        entry.weight)) {
                     notifyMessage("现有用户词典包含非法词条");
                     return false;

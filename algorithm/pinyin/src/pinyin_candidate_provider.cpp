@@ -414,6 +414,64 @@ std::string correctTypoInput(std::string_view input) {
     return core::PinyinMatchPolicy::normalizeTypoInput(input);
 }
 
+// The normalizer may repair one transposition before the single-edit
+// lattice gets a chance to repair a different syllable. Reuse that bounded
+// lattice only for a proven, length-preserving swap in an invalid spelling.
+std::optional<core::TypoPath> composedTypoPath(
+    std::string_view raw, std::string_view corrected) {
+    using Policy = core::PinyinMatchPolicy;
+    using Edit = core::TypoEditKind;
+    if (raw.size() != corrected.size() || raw.size() > 32 ||
+        raw.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != std::string_view::npos) {
+        return std::nullopt;
+    }
+    const auto first = std::mismatch(raw.begin(), raw.end(), corrected.begin()).first;
+    const auto swap = static_cast<std::size_t>(first - raw.begin());
+    if (swap + 1 >= raw.size() || raw[swap] != corrected[swap + 1] ||
+        raw[swap + 1] != corrected[swap] ||
+        raw.substr(swap + 2) != corrected.substr(swap + 2) ||
+        Policy::isValidPinyinSequence(raw) ||
+        Policy::isValidPinyinSequence(corrected) ||
+        core::EnglishDictionary::isEnglishWord(raw) ||
+        core::EnglishDictionary::hasWordWithPrefix(raw)) {
+        return std::nullopt;
+    }
+    // Inspect the entire existing six-state beam, reject ambiguous repairs.
+    auto paths = Policy::generateTypoPaths(corrected, 6);
+    std::optional<core::TypoPath> unique;
+    for (auto &path : paths) {
+        if (!path.allSyllablesComplete) continue;
+        if (unique || path.editCount != 1 || path.usesValidSyllableOmission ||
+            (path.primaryEdit != Edit::AdjacentKey &&
+             path.primaryEdit != Edit::Omission &&
+             path.primaryEdit != Edit::Transposition)) {
+            return std::nullopt;
+        }
+        auto segment = std::find_if(path.segments.begin(), path.segments.end(),
+            [swap](const core::TypoSegment &seg) {
+                return seg.rawStart < swap && seg.rawEnd > swap + 1;
+            });
+        if (segment == path.segments.end() || segment->editKind != Edit::None ||
+            Policy::isStandardSyllable(raw.substr(
+                segment->rawStart, segment->rawEnd - segment->rawStart))) {
+            return std::nullopt;
+        }
+        // Use the existing lattice transposition penalty (3.5); this is a
+        // second error, not a stronger one-edit match or an exact input.
+        segment->editKind = Edit::Transposition;
+        segment->penalty = 3.5;
+        path.totalPenalty += segment->penalty;
+        path.editCount = 2;
+        path.rawPreedit.clear();
+        for (const auto &seg : path.segments) {
+            if (!path.rawPreedit.empty()) path.rawPreedit.push_back('\'');
+            path.rawPreedit.append(raw.substr(seg.rawStart, seg.rawEnd - seg.rawStart));
+        }
+        unique = std::move(path);
+    }
+    return unique;
+}
+
 bool coversPinyinInput(std::string_view userInput,
                        const std::string &canonicalInput,
                        std::string_view fullPinyin) {
@@ -860,6 +918,14 @@ public:
             // in both the persistent snapshot and this context's immediate mask.
             suppressedLearned_.erase(candidateKey(event.fullPinyin, event.text));
         }
+    }
+
+    void onCommitUndone(const core::CandidateIdentity &candidate,
+                        std::string_view rawInput) {
+        if (!learningEnabled_ || candidate.consumedInputBytes == 0 ||
+            candidate.consumedInputBytes >= rawInput.size()) return;
+        phraseTracker_.undoPartialSelection(candidate.text, candidate.fullPinyin,
+                                            rawInput, candidate.consumedInputBytes);
     }
 
     void onNegativeFeedback(std::string_view phrase, std::string_view pinyin) {
@@ -1361,7 +1427,7 @@ public:
     }
 
     void resetCommitHistory() {
-        if (!contextBefore_.empty()) pageAuthorized_ = false;
+        if (!contextBefore_.empty() || !contextAfter_.empty()) pageAuthorized_ = false;
         recentChoices_.clear();
         phraseTracker_.resetCommitHistory();
         fallbackContextBefore_.clear();
@@ -1697,6 +1763,19 @@ private:
                     if (!ctx->candidates().empty()) {
                         typoDecodedPaths.push_back(
                             TypoDecodedPath{std::move(path), std::move(ctx)});
+                    }
+                } catch (const std::exception &) {
+                }
+            }
+        }
+        if (!extend && !useShuangpin && typoCorrectionEnabled_ && typoContext) {
+            if (auto path = composedTypoPath(rawInput, correctedInput)) {
+                try {
+                    auto ctx = std::make_unique<libime::PinyinContext>(shared_->ime.get());
+                    ctx->type(path->decodedInput);
+                    if (!ctx->candidates().empty()) {
+                        typoDecodedPaths.push_back(
+                            TypoDecodedPath{std::move(*path), std::move(ctx)});
                     }
                 } catch (const std::exception &) {
                 }
@@ -2264,6 +2343,11 @@ bool PinyinCandidateProvider::remove(std::size_t index) {
 
 void PinyinCandidateProvider::onCommitEvent(const core::CommitEvent &event) {
     impl_->onCommitEvent(event);
+}
+
+void PinyinCandidateProvider::onCommitUndone(const core::CandidateIdentity &candidate,
+                                            std::string_view rawInput) {
+    impl_->onCommitUndone(candidate, rawInput);
 }
 
 void PinyinCandidateProvider::onNegativeFeedback(std::string_view phrase,

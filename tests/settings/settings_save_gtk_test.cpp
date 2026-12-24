@@ -6,6 +6,7 @@
 
 #include <cassert>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -273,6 +274,248 @@ int main(int argc, char **argv) {
         assert(!gtk_widget_get_visible(fontDialog));
         assert(modernime::core::SettingsStore::load(paths.settingsFile).settings.candidateFontFamily == "DejaVu Sans");
     }
+    // All ordinary settings are synthetic; compare complete settings objects
+    // after each real GTK interaction, not just the edited field.
+    using namespace modernime::core;
+    ModernIMESettings expected = defaultSettings();
+    expected.onboardingCompleted = true;
+    expected.pinyinScheme = PinyinScheme::Ziranma;
+    expected.smartPunctuation = false;
+    expected.autoPairPunctuation = false;
+    expected.punctuationOverrides = {{'/', "→"}};
+    expected.appInputModes = {{"synthetic-app", InputMode::English}};
+    expected.underscoreStyle = UnderscoreStyle::Ascii;
+    expected.candidatePageSize = 5;
+    expected.candidateFontSize = 26;
+    expected.candidateFontFamily = "DejaVu Sans";
+    expected.candidateShape = CandidateShape::Capsule;
+    expected.candidateStyle = CandidateStyle::Textured;
+    expected.candidateSpacing = CandidateSpacing::Spacious;
+    expected.syncCandidateTheme = false;
+    expected.candidateTheme = CandidateTheme::Jade;
+    expected.clientTheme = "jade";
+    expected.toggleKey = "Ctrl+Space";
+    expected.numberSelection = false;
+    expected.arrowNavigation = false;
+    expected.temporaryEnglishEnabled = false;
+    expected.learningEnabled = false;
+    expected.contextLearningEnabled = false;
+    assert(SettingsStore::save(paths.settingsFile, expected));
+    const auto target = [&](GtkWidget *window, std::string_view name) {
+        auto *widget = findWidget(window, [&](GtkWidget *w) {
+            const auto *id = static_cast<const char *>(g_object_get_data(
+                G_OBJECT(w), "modernime-settings-target"));
+            return id && name == id;
+        });
+        assert(widget != nullptr);
+        return widget;
+    };
+    const auto visibleDialog = [](std::string_view title) {
+        GtkWidget *dialog = nullptr;
+        auto *windows = gtk_window_list_toplevels();
+        for (auto *it = windows; it; it = it->next) {
+            if (!GTK_IS_DIALOG(it->data) || !gtk_widget_get_visible(GTK_WIDGET(it->data))) continue;
+            const auto *name = gtk_window_get_title(GTK_WINDOW(it->data));
+            if (name && title == name) dialog = GTK_WIDGET(it->data);
+        }
+        g_list_free(windows);
+        return dialog;
+    };
+    const auto diskEquals = [&](const ModernIMESettings &wanted) {
+        const auto loaded = SettingsStore::load(paths.settingsFile);
+        return loaded.isSuccess() && loaded.settings == wanted;
+    };
+    const auto toastIs = [&](GtkWidget *window, std::string_view wanted) {
+        auto *label = target(window, "settings-toast-text");
+        return wanted == gtk_label_get_text(GTK_LABEL(label)) &&
+            gtk_widget_get_visible(gtk_widget_get_parent(label));
+    };
+    const auto reloadActionVisible = [&](GtkWidget *window) {
+        auto *action = target(window, "settings-toast-action");
+        return gtk_widget_get_visible(action) &&
+            std::string_view(gtk_button_get_label(GTK_BUTTON(action))) == "重新加载";
+    };
+    {
+        modernime::settings::SettingsShell shell(application, paths);
+        auto *window = shell.window();
+        shell.present();
+        gtk_switch_set_active(GTK_SWITCH(target(window, "punctuation.smart")), TRUE);
+        expected.smartPunctuation = true;
+        assert(waitUntil([&] { return diskEquals(expected); }));
+        shell.show(modernime::settings::SettingsPageId::Candidates);
+        gtk_spin_button_set_value(GTK_SPIN_BUTTON(target(window, "candidate-font-size")), 24);
+        expected.candidateFontSize = 24;
+        // Navigate during the debounce, not after autosave has completed.
+        shell.show(modernime::settings::SettingsPageId::Shortcuts);
+        assert(diskEquals(expected));
+        gtk_switch_set_active(GTK_SWITCH(target(window, "input.temporary_english")), TRUE);
+        expected.temporaryEnglishEnabled = true;
+        assert(waitUntil([&] { return diskEquals(expected); }));
+        shell.show(modernime::settings::SettingsPageId::Input);
+        gtk_switch_set_active(GTK_SWITCH(target(window, "learning-enabled")), TRUE);
+        expected.learningEnabled = true;
+        assert(waitUntil([&] { return diskEquals(expected); }));
+        // Add a genuine rule to the private dialog draft, then discard it.
+        gtk_button_clicked(GTK_BUTTON(target(window, "punctuation.map")));
+        auto *rules = visibleDialog("逐键自定义标点");
+        assert(rules);
+        gtk_button_clicked(GTK_BUTTON(target(rules, "input-rule-add")));
+        auto *entry = visibleDialog("添加规则");
+        assert(entry);
+        gtk_entry_set_text(GTK_ENTRY(target(entry, "input-rule-key")), "?");
+        gtk_entry_set_text(GTK_ENTRY(target(entry, "input-rule-value")), "？");
+        gtk_dialog_response(GTK_DIALOG(entry), GTK_RESPONSE_ACCEPT);
+        assert(gtk_tree_model_iter_n_children(
+            gtk_tree_view_get_model(GTK_TREE_VIEW(target(rules, "input-rule-list"))), nullptr) == 2);
+        gtk_dialog_response(GTK_DIALOG(rules), GTK_RESPONSE_CANCEL);
+        shell.show(modernime::settings::SettingsPageId::Candidates);
+        assert(diskEquals(expected));
+        std::fprintf(stderr, "CONFIG ordinary input/appearance/shortcuts/learning and canceled rule: PASS\n");
+    }
+    bool navigationConflictReported = false;
+    {
+        modernime::settings::SettingsShell shell(application, paths);
+        auto *window = shell.window();
+        shell.present();
+        shell.show(modernime::settings::SettingsPageId::Candidates);
+        auto *size = target(window, "candidate-font-size");
+        assert(gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(size)) == expected.candidateFontSize);
+        gtk_spin_button_set_value(GTK_SPIN_BUTTON(size), 25);
+        // A second legitimate writer saves before the GTK debounce fires.
+        auto external = expected;
+        external.autoPairPunctuation = true;
+        const auto baseline = SettingsStore::load(paths.settingsFile);
+        assert(SettingsStore::save(paths.settingsFile, external, nullptr,
+            SettingsExpectedBaseline::fromLoadResult(baseline), &baseline.rawLines));
+        shell.show(modernime::settings::SettingsPageId::Shortcuts);
+        assert(diskEquals(external)); // no overwrite of the external edit
+        navigationConflictReported = reloadActionVisible(window) &&
+            toastIs(window, "配置文件已被外部修改，请重新加载后再保存");
+        std::fprintf(stderr, "CONFIG navigation conflict reported: %s\n",
+            navigationConflictReported ? "PASS" : "FAIL");
+        if (navigationConflictReported) {
+            gtk_button_clicked(GTK_BUTTON(target(window, "settings-toast-action")));
+            assert(toastIs(window, "已重新加载磁盘设置"));
+            shell.show(modernime::settings::SettingsPageId::Input);
+            assert(gtk_switch_get_active(GTK_SWITCH(target(window, "punctuation.auto_pair"))));
+            shell.show(modernime::settings::SettingsPageId::Candidates);
+            assert(gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(size)) == expected.candidateFontSize);
+            gtk_spin_button_set_value(GTK_SPIN_BUTTON(size), 23);
+            external.candidateFontSize = 23;
+            assert(waitUntil([&] { return diskEquals(external); }));
+        }
+        expected = external;
+    }
+    const auto restoreDefaults = [&](GtkWidget *window) {
+        g_timeout_add(10, +[](gpointer) -> gboolean {
+            auto *windows = gtk_window_list_toplevels();
+            bool responded = false;
+            for (auto *it = windows; it && !responded; it = it->next) {
+                if (GTK_IS_MESSAGE_DIALOG(it->data) &&
+                    gtk_widget_get_visible(GTK_WIDGET(it->data))) {
+                    gtk_dialog_response(GTK_DIALOG(it->data), GTK_RESPONSE_YES);
+                    responded = true;
+                }
+            }
+            g_list_free(windows);
+            return responded ? G_SOURCE_REMOVE : G_SOURCE_CONTINUE;
+        }, nullptr);
+        gtk_button_clicked(GTK_BUTTON(target(window, "maintenance-defaults")));
+    };
+    bool undoConflictReported = false;
+    {
+        modernime::settings::SettingsShell shell(application, paths);
+        auto *window = shell.window();
+        shell.present();
+        shell.show(modernime::settings::SettingsPageId::Diagnostics);
+        restoreDefaults(window);
+        assert(toastIs(window, "已恢复默认设置"));
+        assert(diskEquals(defaultSettings()));
+        auto external = defaultSettings();
+        external.smartPunctuation = false;
+        const auto baseline = SettingsStore::load(paths.settingsFile);
+        assert(SettingsStore::save(paths.settingsFile, external, nullptr,
+            SettingsExpectedBaseline::fromLoadResult(baseline), &baseline.rawLines));
+        gtk_button_clicked(GTK_BUTTON(target(window, "settings-toast-action")));
+        assert(diskEquals(external));
+        undoConflictReported = reloadActionVisible(window) &&
+            toastIs(window, "配置文件已被外部修改，请重新加载后再保存");
+        std::fprintf(stderr, "CONFIG undo conflict reported (no false success): %s; toast=%s\n",
+            undoConflictReported ? "PASS" : "FAIL",
+            gtk_label_get_text(GTK_LABEL(target(window, "settings-toast-text"))));
+        if (undoConflictReported) {
+            gtk_button_clicked(GTK_BUTTON(target(window, "settings-toast-action")));
+            assert(toastIs(window, "已重新加载磁盘设置"));
+            shell.show(modernime::settings::SettingsPageId::Input);
+            assert(!gtk_switch_get_active(GTK_SWITCH(target(window, "punctuation.smart"))));
+            gtk_switch_set_active(GTK_SWITCH(target(window, "punctuation.smart")), TRUE);
+            assert(waitUntil([&] { return diskEquals(defaultSettings()); }));
+            assert(toastIs(window, "✓ 已应用") || toastIs(window, "✓ 已保存"));
+        }
+    }
+    bool undoIoErrorReported = false;
+    {
+        assert(SettingsStore::save(paths.settingsFile, expected));
+        modernime::settings::SettingsShell shell(application, paths);
+        auto *window = shell.window();
+        shell.present();
+        shell.show(modernime::settings::SettingsPageId::Diagnostics);
+        restoreDefaults(window);
+        assert(diskEquals(defaultSettings()));
+        // A directory at the synthetic lock path deterministically causes an I/O
+        // error, unlike chmod when the test happens to run with elevated rights.
+        const auto lock = paths.settingsFile.string() + ".lock";
+        assert(std::filesystem::remove(lock));
+        assert(std::filesystem::create_directory(lock));
+        gtk_button_clicked(GTK_BUTTON(target(window, "settings-toast-action")));
+        assert(diskEquals(defaultSettings()));
+        auto *action = target(window, "settings-toast-action");
+        undoIoErrorReported = gtk_widget_get_visible(action) &&
+            std::string_view(gtk_button_get_label(GTK_BUTTON(action))) == "重试" &&
+            !toastIs(window, "已撤销恢复默认");
+        std::fprintf(stderr, "CONFIG undo I/O error reported: %s\n",
+            undoIoErrorReported ? "PASS" : "FAIL");
+        assert(std::filesystem::remove(lock));
+        if (undoIoErrorReported) {
+            gtk_button_clicked(GTK_BUTTON(action));
+            assert(diskEquals(expected)); // retry must retain the complete pre-reset settings
+            assert(toastIs(window, "✓ 已应用") || toastIs(window, "✓ 已保存") ||
+                   toastIs(window, "已撤销恢复默认"));
+            restoreDefaults(window);
+            assert(diskEquals(defaultSettings()));
+            gtk_button_clicked(GTK_BUTTON(action));
+            assert(diskEquals(expected));
+            assert(toastIs(window, "已撤销恢复默认"));
+        }
+    }
+    bool discardedResetIntent = false;
+    {
+        assert(SettingsStore::save(paths.settingsFile, expected));
+        modernime::settings::SettingsShell shell(application, paths);
+        auto *window = shell.window();
+        shell.present();
+        shell.show(modernime::settings::SettingsPageId::Diagnostics);
+        auto external = expected;
+        external.candidateFontSize = 22;
+        const auto baseline = SettingsStore::load(paths.settingsFile);
+        assert(SettingsStore::save(paths.settingsFile, external, nullptr,
+            SettingsExpectedBaseline::fromLoadResult(baseline), &baseline.rawLines));
+        restoreDefaults(window);
+        assert(diskEquals(external) && reloadActionVisible(window));
+        gtk_button_clicked(GTK_BUTTON(target(window, "settings-toast-action")));
+        assert(toastIs(window, "已重新加载磁盘设置"));
+        shell.show(modernime::settings::SettingsPageId::Input);
+        gtk_switch_set_active(GTK_SWITCH(target(window, "punctuation.smart")), FALSE);
+        external.smartPunctuation = false;
+        assert(waitUntil([&] { return diskEquals(external); }));
+        discardedResetIntent = toastIs(window, "✓ 已应用") || toastIs(window, "✓ 已保存");
+        std::fprintf(stderr, "CONFIG discarded reset does not leak into next save: %s\n",
+            discardedResetIntent ? "PASS" : "FAIL");
+    }
     g_object_unref(application);
     std::filesystem::remove_all(root);
+    assert(undoIoErrorReported);
+    assert(discardedResetIntent);
+    assert(navigationConflictReported);
+    assert(undoConflictReported);
 }

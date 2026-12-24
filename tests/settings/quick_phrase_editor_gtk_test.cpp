@@ -96,6 +96,8 @@ int main(int argc, char **argv) {
     setenv("XDG_CONFIG_HOME", (root / "config").c_str(), 1);
     const auto path = quickPhrasePath();
     assert(saveQuickPhrases(path, {}, {{"dz", "测试地址"}, {"yx", "First@example.invalid"}, {"dz", "第二个地址"}}).saved());
+    const QuickPhraseEntry untouched{"zzother", "MiXeD=Text with  spaces"};
+    std::ofstream(path, std::ios::app) << untouched.abbreviation << "\t" << untouched.text << "  \n";
     installSettingsStyles();
     std::atomic<int> reloads = 0;
     auto editor = std::make_unique<QuickPhraseEditor>(path, [](std::string) {}, [&] {
@@ -119,6 +121,7 @@ int main(int argc, char **argv) {
     click(window, "quick-phrase-save");
     wait([&] { return reloads == 1 && gtk_widget_is_sensitive(find(window, "quick-phrase-apply")); });
     assert(contains(loadQuickPhrases(path), {"yx", "New@example.invalid"}));
+    assert(contains(loadQuickPhrases(path), untouched));
     assert(std::string_view(gtk_label_get_text(GTK_LABEL(find(window, "quick-phrase-state")))).find("已保存，暂未应用") != std::string_view::npos);
     const auto savedContent = loadQuickPhrases(path).content;
     click(window, "quick-phrase-apply");
@@ -147,6 +150,7 @@ int main(int argc, char **argv) {
     const auto merged = loadQuickPhrases(path);
     assert(contains(merged, {"gs", "本地草稿"}) && contains(merged, {"wb", "外部新增"}));
     assert(!contains(merged, {"dz", "第二个地址"}) && contains(merged, {"dz", "测试地址"}));
+    assert(contains(merged, untouched));
     gtk_entry_set_text(GTK_ENTRY(search), "");
     g_signal_emit_by_name(search, "search-changed");
     edit(window, "quick-phrase-add", "ls", "放弃的修改");
@@ -161,6 +165,7 @@ int main(int argc, char **argv) {
     click(window, "quick-phrase-discard");
     wait([&] { return !editor->hasUnsavedChanges() && gtk_widget_is_sensitive(find(window, "quick-phrase-add")); });
     assert(!contains(loadQuickPhrases(path), {"ls", "放弃的修改"}));
+    assert(contains(loadQuickPhrases(path), untouched));
 
     auto externalUpdate = loadQuickPhrases(path);
     auto updatedEntries = externalUpdate.entries;

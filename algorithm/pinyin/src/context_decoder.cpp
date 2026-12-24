@@ -284,19 +284,31 @@ double ContextDecoder::gain(const libime::SentenceResult &sentence) const {
 }
 
 std::vector<core::CandidateScore> ContextDecoder::candidates() const {
+    return candidatesFor(context_, false, nullptr);
+}
+
+std::vector<core::CandidateScore> ContextDecoder::learnedCorrectionCandidates(
+    libime::PinyinContext &corrected, bool &decoded) const {
+    decoded = false;
+    return candidatesFor(corrected, true, &decoded);
+}
+
+std::vector<core::CandidateScore> ContextDecoder::candidatesFor(
+    libime::PinyinContext &context, bool learnedOnly, bool *decoded) const {
     std::vector<core::CandidateScore> result;
-    if (context_.userInput().size() > 128 || context_.candidates().empty() ||
-        fcitx::utf8::length(context_.candidates().front().toString()) < 2) return result;
-    auto &ime = *context_.ime();
+    if (learnedOnly && !learning_) return result;
+    if (context.userInput().size() > 128 || context.candidates().empty() ||
+        fcitx::utf8::length(context.candidates().front().toString()) < 2) return result;
+    auto &ime = *context.ime();
     std::vector<std::string> readings;
-    if (context_.useShuangpin()) {
-        readings = ShuangpinInput(context_.userInput(), *ime.shuangpinProfile(), ime.fuzzyFlags()).recallInputs();
+    if (context.useShuangpin()) {
+        readings = ShuangpinInput(context.userInput(), *ime.shuangpinProfile(), ime.fuzzyFlags()).recallInputs();
     } else {
-        readings.push_back(core::PinyinMatchPolicy::segmentPinyin(context_.userInput()));
-        for (std::size_t i = 0; i < std::min<std::size_t>(4, context_.candidates().size()); ++i)
-            readings.push_back(context_.candidateFullPinyin(i));
+        readings.push_back(core::PinyinMatchPolicy::segmentPinyin(context.userInput()));
+        for (std::size_t i = 0; i < std::min<std::size_t>(4, context.candidates().size()); ++i)
+            readings.push_back(context.candidateFullPinyin(i));
     }
-    SentenceDictionary dictionary(context_);
+    SentenceDictionary dictionary(context);
     std::vector<LearnedSentenceWord> learnedWords;
     if (learning_) for (const auto &word : learning_->recallSentenceWords(readings, nowMs_)) {
         std::vector<char> encoded;
@@ -323,11 +335,11 @@ std::vector<core::CandidateScore> ContextDecoder::candidates() const {
                                 std::min(word.learningBoost, 3.0),
                                 static_cast<double>(boostMargin)});
     }
-    if (!active_ && learnedWords.empty()) return result;
-    if (learnedWords.empty() && !context_.useShuangpin() &&
-        core::PinyinMatchPolicy::isAbbreviationInput(context_.userInput())) {
+    if ((learnedOnly || !active_) && learnedWords.empty()) return result;
+    if (learnedWords.empty() && !context.useShuangpin() &&
+        core::PinyinMatchPolicy::isAbbreviationInput(context.userInput())) {
         const bool hasVowel = std::any_of(
-            context_.userInput().begin(), context_.userInput().end(),
+            context.userInput().begin(), context.userInput().end(),
             [](char ch) {
                 return ch == 'a' || ch == 'e' || ch == 'i' || ch == 'o' || ch == 'u' || ch == 'v';
             });
@@ -335,14 +347,15 @@ std::vector<core::CandidateScore> ContextDecoder::candidates() const {
             return result;
         }
     }
-    auto graph = context_.useShuangpin()
-        ? libime::PinyinEncoder::parseUserShuangpin(context_.userInput(), *ime.shuangpinProfile(), ime.fuzzyFlags())
-        : libime::PinyinEncoder::parseUserPinyin(context_.userInput(), ime.fuzzyFlags());
+    auto graph = context.useShuangpin()
+        ? libime::PinyinEncoder::parseUserShuangpin(context.userInput(), *ime.shuangpinProfile(), ime.fuzzyFlags())
+        : libime::PinyinEncoder::parseUserPinyin(context.userInput(), ime.fuzzyFlags());
     libime::Lattice lattice;
-    libime::PinyinMatchState match(&context_);
+    libime::PinyinMatchState match(&context);
     const libime::PinyinDictionary *decodeDict =
         learnedWords.empty() ? ime.dict() : &dictionary;
     libime::PinyinDecoder decoder(decodeDict, &model_);
+    if (decoded) *decoded = true;
     if (!decoder.decode(lattice, graph, 16, state_, ime.maxDistance(), ime.minPath(),
                         ime.beamSize(), ime.frameSize(), &match)) return result;
     for (std::size_t i = 0; i < lattice.sentenceSize(); ++i) {
@@ -359,7 +372,7 @@ std::vector<core::CandidateScore> ContextDecoder::candidates() const {
             encoded += part;
         }
         const auto component = sentenceLearningEvidence(candidate.text, encoded, learnedWords);
-        if (evidence < 1.0 && component.total == 0.0) continue;
+        if (component.total == 0.0 && (learnedOnly || evidence < 1.0)) continue;
         if (component.total > 0.0) {
             // Strip injected SentenceDictionary boost so decoder_score keeps
             // true linguistic fluency when competing against clean native paths.
@@ -369,7 +382,7 @@ std::vector<core::CandidateScore> ContextDecoder::candidates() const {
         }
         candidate.full_pinyin = libime::PinyinEncoder::decodeFullPinyin(encoded.data(), encoded.size());
         candidate.consumed_input_bytes = sentence.sentence().back()->to()->index();
-        if (*candidate.consumed_input_bytes == context_.userInput().size())
+        if (*candidate.consumed_input_bytes == context.userInput().size())
             result.push_back(std::move(candidate));
     }
     return result;

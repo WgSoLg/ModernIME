@@ -6,6 +6,7 @@
 #endif
 
 #include <fcitx/addoninstance.h>
+#include <fcitx-config/rawconfig.h>
 #include <fcitx/addonmanager.h>
 #include <fcitx/candidatelist.h>
 #include <fcitx/event.h>
@@ -273,13 +274,17 @@ pinyin::PinyinProviderOptions pinyinOptions(
 static SurroundingContext
 extractSurroundingContextState(const fcitx::SurroundingText &text,
                           std::size_t maxChars,
-                          bool allowLineBoundaryEmpty = false) {
+                          bool allowLineBoundaryEmpty = false,
+                          std::optional<PairDocumentObservation> *editWindow = nullptr) {
+    if (editWindow) editWindow->reset();
     if (!text.isValid() || maxChars == 0) {
         return {"", "", ContextAvailability::Invalidated};
     }
-
+    const bool captureEdit = editWindow && text.cursor() == text.anchor();
     const auto &value = text.text();
     if (value.empty()) {
+        if (captureEdit) *editWindow = PairDocumentObservation{
+            TextEditContext{"", "", text.cursor()}, true, true};
         return {};
     }
 
@@ -288,11 +293,15 @@ extractSurroundingContextState(const fcitx::SurroundingText &text,
         return {"", "", ContextAvailability::Invalidated};
     }
 
+    // A host cursor is a codepoint offset, so locate it only once even when
+    // this notification needs both the language window and a wider pair
+    // ownership projection. Retain at most the existing edit-window budget.
+    const auto captureChars = captureEdit
+        ? std::max(maxChars, kTextEditContextMaxChars) : maxChars;
     std::array<std::string::const_iterator, 64> stackRing;
     std::vector<std::string::const_iterator> heapRing;
-    auto *ring = (maxChars < 64) ? stackRing.data()
-                                 : (heapRing.resize(maxChars + 1), heapRing.data());
-
+    auto *ring = (captureChars < 64) ? stackRing.data()
+                                    : (heapRing.resize(captureChars + 1), heapRing.data());
     auto it = value.cbegin();
     std::size_t charIndex = 0;
     ring[0] = it;
@@ -300,58 +309,71 @@ extractSurroundingContextState(const fcitx::SurroundingText &text,
     while (it != value.cend() && charIndex < targetCursor) {
         it = fcitx::utf8::nextChar(it);
         ++charIndex;
-        ring[charIndex % (maxChars + 1)] = it;
+        ring[charIndex % (captureChars + 1)] = it;
     }
 
     if (charIndex != targetCursor) {
         return {"", "", ContextAvailability::Invalidated};
     }
     const auto cursorIterator = it;
-    const auto beforeCount = std::min(maxChars, charIndex);
-    const auto begin = ring[(charIndex - beforeCount) % (maxChars + 1)];
+    const auto project = [&](std::size_t windowChars, bool permitEmptyLine,
+                             bool *rightEdgeVisible = nullptr,
+                             bool *contiguous = nullptr) -> SurroundingContext {
+        const auto beforeCount = std::min(windowChars, charIndex);
+        const auto begin = ring[(charIndex - beforeCount) % (captureChars + 1)];
+        auto end = cursorIterator;
+        std::size_t afterCount = 0;
+        while (end != value.cend() && afterCount < windowChars) {
+            end = fcitx::utf8::nextChar(end);
+            ++afterCount;
+        }
+        std::string before(begin, cursorIterator);
+        std::string after(cursorIterator, end);
+        if (!fcitx::utf8::validate(before) || !fcitx::utf8::validate(after)) {
+            return {"", "", ContextAvailability::Invalidated};
+        }
 
-    auto end = cursorIterator;
-    std::size_t afterCount = 0;
-    while (end != value.cend() && afterCount < maxChars) {
-        end = fcitx::utf8::nextChar(end);
-        ++afterCount;
+        // 先按各自字符预算截取，再独立过滤。不能从已过滤的256窗口
+        // 截取32，否则控制字符/换行会改变原语言上下文的精确范围。
+        auto lastNl = before.find_last_of("\r\n");
+        if (lastNl != std::string::npos) before = before.substr(lastNl + 1);
+        auto firstNl = after.find_first_of("\r\n");
+        if (firstNl != std::string::npos) after = after.substr(0, firstNl);
+        if (rightEdgeVisible) {
+            *rightEdgeVisible = end == value.cend() && firstNl == std::string::npos;
+        }
+        const auto beforeBytes = before.size(), afterBytes = after.size();
+        before.erase(std::remove_if(before.begin(), before.end(), [](unsigned char c) {
+            return c < 0x20 && c != '\t';
+        }), before.end());
+        after.erase(std::remove_if(after.begin(), after.end(), [](unsigned char c) {
+            return c < 0x20 && c != '\t';
+        }), after.end());
+        if (contiguous) *contiguous = before.size() == beforeBytes && after.size() == afterBytes;
+
+        // A line boundary yielding an empty local window is not evidence that
+        // the previous committed word was deleted. Drop its pending feedback.
+        const auto availability =
+            !permitEmptyLine && lastNl != std::string::npos && before.empty() && after.empty()
+                ? ContextAvailability::Invalidated : ContextAvailability::Valid;
+        return {std::move(before), std::move(after), availability};
+    };
+    auto context = project(maxChars, allowLineBoundaryEmpty);
+    if (captureEdit) {
+        bool rightEdgeVisible = false, contiguous = false;
+        auto edit = project(kTextEditContextMaxChars, true, &rightEdgeVisible, &contiguous);
+        if (edit.availability == ContextAvailability::Valid) {
+            *editWindow = PairDocumentObservation{
+                TextEditContext{std::move(edit.first), std::move(edit.second), text.cursor()},
+                rightEdgeVisible, contiguous};
+        }
     }
-
-    std::string before(begin, cursorIterator);
-    std::string after(cursorIterator, end);
-    if (!fcitx::utf8::validate(before) || !fcitx::utf8::validate(after)) {
-        return {"", "", ContextAvailability::Invalidated};
-    }
-
-    // 过滤换行符：上下文关联不应跨换行延续
-    auto lastNl = before.find_last_of("\r\n");
-    if (lastNl != std::string::npos) {
-        before = before.substr(lastNl + 1);
-    }
-    auto firstNl = after.find_first_of("\r\n");
-    if (firstNl != std::string::npos) {
-        after = after.substr(0, firstNl);
-    }
-
-    // 过滤控制字符
-    before.erase(std::remove_if(before.begin(), before.end(), [](unsigned char c) {
-        return c < 0x20 && c != '\t';
-    }), before.end());
-    after.erase(std::remove_if(after.begin(), after.end(), [](unsigned char c) {
-        return c < 0x20 && c != '\t';
-    }), after.end());
-
-    // A line boundary yielding an empty local window is not evidence that
-    // the previous committed word was deleted. Drop its pending feedback.
-    const auto availability =
-        !allowLineBoundaryEmpty && lastNl != std::string::npos && before.empty() && after.empty()
-            ? ContextAvailability::Invalidated
-            : ContextAvailability::Valid;
-    return {std::move(before), std::move(after), availability};
+    return context;
 }
 
-void SurroundingContextCache::observe(const fcitx::SurroundingText &text) {
-    window_ = extractSurroundingContextState(text, 32);
+void SurroundingContextCache::observe(const fcitx::SurroundingText &text,
+                                      std::optional<PairDocumentObservation> *editWindow) {
+    window_ = extractSurroundingContextState(text, 32, false, editWindow);
 }
 
 SurroundingContext SurroundingContextCache::current(
@@ -453,14 +475,19 @@ void FcitxEngineHost::commit(std::string_view text) {
     inputContext_->commitString(std::string(text));
 }
 
+static bool hasEditableSurroundingText(const fcitx::InputContext &inputContext) {
+    const auto flags = inputContext.capabilityFlags();
+    const auto &text = inputContext.surroundingText();
+    return inputContext.hasFocus() &&
+        !flags.testAny(fcitx::CapabilityFlag::PasswordOrSensitive) &&
+        flags.test(fcitx::CapabilityFlag::SurroundingText) && text.isValid() &&
+        text.cursor() == text.anchor();
+}
+
 std::optional<TextEditContext> FcitxEngineHost::textEditContext() const {
-    const auto flags = inputContext_->capabilityFlags();
+    if (!hasEditableSurroundingText(*inputContext_)) return std::nullopt;
     const auto &text = inputContext_->surroundingText();
-    if (!inputContext_->hasFocus() ||
-        flags.testAny(fcitx::CapabilityFlag::PasswordOrSensitive) ||
-        !flags.test(fcitx::CapabilityFlag::SurroundingText) || !text.isValid() ||
-        text.cursor() != text.anchor()) return std::nullopt;
-    auto window = extractSurroundingContextState(text, 256, true);
+    auto window = extractSurroundingContextState(text, kTextEditContextMaxChars, true);
     if (window.availability != ContextAvailability::Valid) return std::nullopt;
     return TextEditContext{std::move(window.first), std::move(window.second), text.cursor()};
 }
@@ -475,7 +502,7 @@ bool FcitxEngineHost::insertPair(std::string_view opener, std::string_view close
     const auto &surrounding = inputContext_->surroundingText();
     if (flags.test(fcitx::CapabilityFlag::SurroundingText) && surrounding.isValid()) {
         if (surrounding.cursor() != surrounding.anchor() ||
-            extractSurroundingContextState(surrounding, 256, true).availability !=
+            extractSurroundingContextState(surrounding, kTextEditContextMaxChars, true).availability !=
                 ContextAvailability::Valid) {
             return false;
         }
@@ -570,9 +597,18 @@ void FcitxInputContextState::syncSurroundingContext(bool textUpdated) {
         inputContext_.capabilityFlags().test(fcitx::CapabilityFlag::Password) ||
         inputContext_.capabilityFlags().test(fcitx::CapabilityFlag::Sensitive);
     controller_.setSensitive(sensitive);
-    if (!sensitive && inputContext_.surroundingText().isValid()) {
+    if (!sensitive &&
+        inputContext_.capabilityFlags().test(
+            fcitx::CapabilityFlag::SurroundingText) &&
+        inputContext_.surroundingText().isValid()) {
         const auto &text = inputContext_.surroundingText();
-        if (textUpdated) surroundingContext_.observe(text);
+        if (textUpdated) {
+            std::optional<PairDocumentObservation> editWindow;
+            const bool trackEdit = controller_.tracksPairDocument() &&
+                                   hasEditableSurroundingText(inputContext_);
+            surroundingContext_.observe(text, trackEdit ? &editWindow : nullptr);
+            if (editWindow) controller_.observePairDocument(*editWindow);
+        }
         const auto context = surroundingContext_.current(text);
         controller_.setContext(context.first, context.second, context.availability);
         return;
@@ -1071,6 +1107,19 @@ std::optional<KeyEvent> translateKey(const fcitx::Key &key,
     return std::nullopt;
 }
 
+std::optional<KeyEvent> translateKey(const fcitx::KeyEvent &event,
+                                     const KeyBindings &bindings) {
+    auto translated = translateKey(event.key(), bindings);
+    // Fcitx can normalize Shift+Delete to plain Delete. Recover only the
+    // explicitly supported candidate-deletion shortcut from the raw event.
+    if (translated && translated->kind == KeyKind::DeleteForward &&
+        event.rawKey().check(FcitxKey_Delete,
+                             fcitx::KeyStates(fcitx::KeyState::Shift))) {
+        translated->kind = KeyKind::DeleteCandidate;
+    }
+    return translated;
+}
+
 bool shouldCommitCompositionBeforePassThrough(std::string_view preedit,
                                               const fcitx::Key &key,
                                               bool shuangpinMode) {
@@ -1483,13 +1532,25 @@ void ModernIMEInputMethod::ensurePinyinResources() {
                     });
                     return false;
                 };
-                config.endMaintenance = [this, weakEndpoint] {
-                    scheduleOnInputThread(dispatcher_, weakEndpoint, [this] {
+                config.endMaintenance = [this, weakEndpoint](bool reloadQuickPhrases) {
+                    scheduleOnInputThread(dispatcher_, weakEndpoint, [this, reloadQuickPhrases] {
                         if (clipboardHistory_) clipboardHistory_->resumeAfterMaintenance();
                         maintenanceActive_ = false;
                         clipboardNeedsBaseline_ = true;
                         pollFileChanges();
                         if (clipboardHistory_) clipboardHistory_->requestRefresh();
+                        // Native QuickPhrase caches the file separately from
+                        // ModernIME's file reloads. Refresh only a loaded addon
+                        // after a successful selected restore, without changing
+                        // its trigger configuration or forcing it to load.
+                        if (reloadQuickPhrases && manager_) {
+                            try {
+                                if (auto *quickPhrase = manager_->addon("quickphrase", false))
+                                    quickPhrase->setSubConfig("editor", fcitx::RawConfig{});
+                            } catch (...) {
+                                FCITX_WARN() << "ModernIME restored QuickPhrase file but native refresh failed";
+                            }
+                        }
                     });
                 };
                 backendService_ = std::make_unique<BackendService>(std::move(config));
@@ -1532,7 +1593,7 @@ void ModernIMEInputMethod::keyEvent(const fcitx::InputMethodEntry &,
                         contextState->applySettings(settings_, settingsGeneration_);
                     }
                     auto &ctrl = contextState->controller();
-                    if (ctrl.auxiliaryInputMode() == AuxiliaryInputMode::TemporaryEnglish) {
+                    if (ctrl.literalInputMode()) {
                         ctrl.handle({KeyKind::Enter, 0, 0});
                     } else if (ctrl.auxiliaryInputActive() || ctrl.clipboardMode() || ctrl.candidateFiltering()) {
                         ctrl.handle({KeyKind::Escape, 0, 0});
@@ -1579,7 +1640,7 @@ void ModernIMEInputMethod::keyEvent(const fcitx::InputMethodEntry &,
             contextState->applySettings(settings_, settingsGeneration_);
         }
         contextState->syncSurroundingContext();
-        auto modernEvent = translateKey(event.key(), keyBindings_);
+        auto modernEvent = translateKey(event, keyBindings_);
         if (!modernEvent.has_value() &&
             (!contextState->controller().page().preedit.empty() ||
              contextState->controller().auxiliaryInputActive()) &&
@@ -1622,7 +1683,7 @@ void ModernIMEInputMethod::keyEvent(const fcitx::InputMethodEntry &,
                    (!modernEvent ||
                     (modernEvent->kind != KeyKind::PreviousPage && modernEvent->kind != KeyKind::NextPage) ||
                     contextState->controller().auxiliaryInputMode() == AuxiliaryInputMode::Calculator ||
-                    contextState->controller().auxiliaryInputMode() == AuxiliaryInputMode::TemporaryEnglish ||
+                    contextState->controller().literalInputMode() ||
                     contextState->controller().clipboardSearching())) {
             const auto c = fcitx::Key::keySymToUnicode(event.key().sym());
             if (c > 0x20 && c <= 0x7e) modernEvent = KeyEvent{KeyKind::Character, static_cast<char>(c)};
@@ -1630,11 +1691,31 @@ void ModernIMEInputMethod::keyEvent(const fcitx::InputMethodEntry &,
         if (modernEvent && modernEvent->kind == KeyKind::Character && modernEvent->character == '\'' &&
             !contextState->controller().auxiliaryInputActive() &&
             contextState->controller().page().preedit.empty()) modernEvent->kind = KeyKind::Punctuation;
-        if (modernEvent && contextState->controller().page().preedit.empty() &&
-            !contextState->controller().clipboardMode() && !hasNonShiftModifier(event.key()) &&
+        if (modernEvent && !contextState->controller().clipboardMode() &&
+            !hasNonShiftModifier(event.key()) &&
             (modernEvent->kind == KeyKind::PreviousPage || modernEvent->kind == KeyKind::NextPage)) {
-            const auto c = fcitx::Key::keySymToUnicode(event.key().sym());
-            if (isAsciiPunctuation(c)) modernEvent = KeyEvent{KeyKind::Punctuation, static_cast<char>(c)};
+            const auto &page = contextState->controller().page();
+            bool explicitLiteral = false;
+            if (settings_.smartPunctuation &&
+                !contextState->controller().auxiliaryInputActive() &&
+                !contextState->controller().candidateFiltering() &&
+                page.cursor < page.items.size() && !page.rawInput.empty() &&
+                std::any_of(page.rawInput.begin(), page.rawInput.end(),
+                            [](char c) { return c >= 'A' && c <= 'Z'; })) {
+                // Explicit uppercase English/raw identity: punctuation must
+                // terminate this literal, not silently navigate Chinese pages.
+                const auto identity = core::candidateIdentity(page.items[page.cursor], page);
+                explicitLiteral = identity.action == core::SelectionAction::CommitText &&
+                    identity.text == page.rawInput &&
+                    identity.consumedInputBytes == page.rawInput.size() &&
+                    (identity.role == core::CommitCandidateRole::English ||
+                     identity.role == core::CommitCandidateRole::Raw);
+            }
+            if (page.preedit.empty() || explicitLiteral) {
+                const auto c = fcitx::Key::keySymToUnicode(event.key().sym());
+                if (isAsciiPunctuation(c))
+                    modernEvent = KeyEvent{KeyKind::Punctuation, static_cast<char>(c)};
+            }
         }
         // Fcitx normalizes Ctrl+Shift+BackSpace to Ctrl+BackSpace. Inspect the
         // unnormalized key so the application's word deletion remains intact.
@@ -1643,6 +1724,7 @@ void ModernIMEInputMethod::keyEvent(const fcitx::InputMethodEntry &,
             modernEvent = KeyEvent{KeyKind::UndoCommit};
         const bool clipboardActive = keyBindings_.clipboardEnabled &&
                                       contextState->controller().active() &&
+                                      !contextState->controller().isSensitive() &&
                                       !contextState->controller().auxiliaryInputActive();
         if (clipboardActive) {
             contextState->setClipboardSnapshot(clipboardSnapshot_);
@@ -1681,6 +1763,8 @@ void ModernIMEInputMethod::keyEvent(const fcitx::InputMethodEntry &,
             // Physical shortcuts arrive as modifier presses before the final
             // key. Keep undo/pair ownership until the actual command arrives.
             const auto sym = event.key().sym();
+            if (!event.key().isModifier())
+                contextState->controller().invalidatePassedDigit();
             const bool isCursorJumpKey = !event.key().isModifier() &&
                 contextState->controller().page().preedit.empty() &&
                 (sym == FcitxKey_Home || sym == FcitxKey_End ||

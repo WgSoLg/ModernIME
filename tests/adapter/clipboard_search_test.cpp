@@ -52,5 +52,27 @@ int main() {
     controller.handle({KeyKind::Escape}); expect(!controller.clipboardMode(), "second escape closes history");
     controller.handle({KeyKind::OpenClipboard}); controller.setClipboardQuery("Alpha"); controller.setSensitive(true);
     expect(!controller.clipboardMode() && !controller.setClipboardQuery("Alpha") && !controller.favoriteCurrentClipboard(), "sensitive transition drops query and rejects new search or favorite request");
+    controller.setSensitive(false);
+    controller.setClipboardSnapshot(initial);
+    expect(controller.handle({KeyKind::OpenClipboard}), "ordinary clipboard list is available");
+    const auto ordinary = controller.page();
+    const core::CandidateSelectionRequest ordinarySelection{ordinary.sessionId, ordinary.displayGeneration, 0,
+        core::candidateIdentity(ordinary.items[0], ordinary)};
+    controller.setSensitive(true);
+    expect(!controller.clipboardMode() && controller.page().items.empty(),
+           "sensitive transition closes already displayed ordinary history");
+    expect(!controller.select(ordinarySelection) && host.committed == "中文地址",
+           "old ordinary history selection cannot commit in a sensitive context");
+    controller.setClipboardSnapshot(initial);
+    expect(!controller.handle({KeyKind::OpenClipboard}) && controller.page().items.empty(),
+           "sensitive context cannot reopen clipboard history from a fresh snapshot");
+    controller.handle({KeyKind::Character, 'v'});
+    controller.handle({KeyKind::Digit, 0, '2'});
+    expect(!controller.clipboardMode(), "sensitive trigger cannot open history");
+    controller.handle({KeyKind::Escape});
+    controller.setSensitive(false);
+    controller.setClipboardSnapshot(initial);
+    expect(controller.handle({KeyKind::OpenClipboard}) && controller.select(0) &&
+           host.committed == "中文地址常用回复", "history can be explicitly reopened after leaving sensitivity");
     std::cout << "clipboard search controller test passed\n";
 }

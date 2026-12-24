@@ -297,6 +297,9 @@ std::size_t validateData(Component component,std::string_view bytes) {
             if(split==std::string::npos || split==0 || split>30 || start==std::string::npos ||
                 !std::all_of(line.begin(),line.begin()+static_cast<std::ptrdiff_t>(split),[](char c){return c>='a'&&c<='z';})) fail("快捷短语备份格式无效");
             auto text=std::string_view(line).substr(start);
+            // Fcitx trims syntax padding before decoding the value. Keep
+            // quoted leading/trailing spaces literal and preserve file bytes.
+            text=text.substr(0,text.find_last_not_of(" \t")+1);
             if(text.front()=='"') { if(text.size()<2 || text.back()!='"') fail("快捷短语引号不完整"); text=text.substr(1,text.size()-2); }
             if(text.empty()) fail("快捷短语正文为空");
             for(std::size_t i=0;i<text.size();++i) {

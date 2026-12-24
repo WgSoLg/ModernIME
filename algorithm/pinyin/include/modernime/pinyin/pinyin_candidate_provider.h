@@ -111,6 +111,8 @@ public:
     bool remove(std::size_t index) override;
     bool loadMoreCandidates() override;
     void onCommitEvent(const core::CommitEvent &event) override;
+    void onCommitUndone(const core::CandidateIdentity &candidate,
+                        std::string_view rawInput) override;
     void onNegativeFeedback(std::string_view phrase,
                             std::string_view pinyin) override;
     void reset() override;

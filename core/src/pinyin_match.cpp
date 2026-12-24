@@ -1486,6 +1486,68 @@ struct TypoEditTarget final {
     double penalty = 0.0;
 };
 
+// Extra keys may be an unintended repeat or a physically adjacent key.
+// The QWERTY rows use quarter-key horizontal offsets (0, 1, 3); only
+// directly adjacent rows with overlapping key-width neighborhoods qualify.
+// This does not enlarge the existing substitution keyboard table.
+bool areTouchingQwertyKeys(char first, char second) noexcept {
+    constexpr std::array<std::string_view, 3> rows{
+        "qwertyuiop", "asdfghjkl", "zxcvbnm"};
+    constexpr std::array<int, 3> offsets{0, 1, 3};
+    for (std::size_t row = 0; row < rows.size(); ++row) {
+        const auto col = rows[row].find(first);
+        if (col == std::string_view::npos) continue;
+        if (qwertyHorizontalNeighbors(first).find(second) != std::string_view::npos)
+            return true;
+        const auto x = 4 * static_cast<int>(col) + offsets[row];
+        for (std::size_t other = 0; other < rows.size(); ++other) {
+            if (other == row || (other > row ? other - row : row - other) != 1) continue;
+            const auto otherCol = rows[other].find(second);
+            if (otherCol == std::string_view::npos) continue;
+            const auto dx = x - (4 * static_cast<int>(otherCol) + offsets[other]);
+            return dx >= -3 && dx <= 3;
+        }
+        return false;
+    }
+    return false;
+}
+
+// One local deletion in a malformed syllable, with concrete physical-key
+// evidence. Generate at most 7 candidates on demand instead of a large table.
+std::vector<TypoEditTarget> extraKeyTargets(std::string_view malformed) {
+    std::vector<TypoEditTarget> result;
+    if (malformed.size() < 3 || malformed.size() > 7 ||
+        isValidMandarinSyllable(malformed) || malformed.find('\'') != std::string_view::npos)
+        return result;
+    for (std::size_t pos = 0; pos < malformed.size(); ++pos) {
+        const auto key = malformed[pos];
+        const bool repeated = (pos > 0 && key == malformed[pos - 1]) ||
+                              (pos + 1 < malformed.size() && key == malformed[pos + 1]);
+        const bool adjacent = (pos > 0 && areTouchingQwertyKeys(key, malformed[pos - 1])) ||
+                              (pos + 1 < malformed.size() && areTouchingQwertyKeys(key, malformed[pos + 1]));
+        if (!repeated && !adjacent) continue;
+        std::string corrected(malformed);
+        corrected.erase(pos, 1);
+        if (!isValidMandarinSyllable(corrected)) continue;
+        // Reuse the existing transposition/adjacent-key edit costs. These
+        // are decoder path penalties, not new candidate ranking weights.
+        const auto penalty = repeated ? 3.5 : 4.2;
+        const auto duplicate = std::find_if(result.begin(), result.end(), [&](const auto &other) {
+            return other.syllable == corrected;
+        });
+        if (duplicate == result.end()) {
+            result.push_back({std::move(corrected), TypoEditKind::ExtraKey, false, penalty});
+        } else {
+            duplicate->penalty = std::min(duplicate->penalty, penalty);
+        }
+    }
+    std::sort(result.begin(), result.end(), [](const auto &a, const auto &b) {
+        if (a.penalty != b.penalty) return a.penalty < b.penalty;
+        return a.syllable < b.syllable;
+    });
+    return result;
+}
+
 struct TypoEditTables final {
     std::unordered_map<std::string, std::vector<TypoEditTarget>> omission;
     std::unordered_map<std::string, std::vector<TypoEditTarget>> transposition;
@@ -1679,7 +1741,12 @@ std::size_t PinyinMatchPolicy::matchTypoLatticeSyllable(
 
 std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
     std::string_view rawInput, std::size_t maxPaths) {
-    if (maxPaths == 0 || rawInput.size() < 2 || rawInput.size() > 32 ||
+    // Keep single-edit exploration bounded. For long compositions, only
+    // extend the existing lattice when the raw pinyin is demonstrably invalid.
+    constexpr std::size_t kOriginalTypoInputBytes = 32;
+    constexpr std::size_t kMaxTypoInputBytes = 48;
+    if (maxPaths == 0 || rawInput.size() < 2 ||
+        rawInput.size() > kMaxTypoInputBytes ||
         rawInput.front() == 'v' || !validComposition(rawInput) ||
         rawInput.back() == '\'') {
         return {};
@@ -1726,6 +1793,15 @@ std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
         return false;
     }();
     const bool treatAsValidPrefix = rawIsValidFull || rawIsValidFullPlusTrailingPrefix;
+    // A legal composition (including an unfinished final syllable) must not
+    // start competing with new typo paths merely because it is longer.
+    const bool extendedInput = rawInput.size() > kOriginalTypoInputBytes;
+    if (extendedInput && treatAsValidPrefix) {
+        return {};
+    }
+    // Never trade a valid full spelling or an unfinished legitimate suffix
+    // for an inserted-key hypothesis, and never reinterpret pure initials.
+    const bool allowExtraKey = inputHasVowel && !treatAsValidPrefix;
     // Detect inputs that only parse as valid pinyin via an unseparated zero-initial
     // trailing vowel syllable (e.g. dianjua -> dian+ju+a, zhongfuo -> zhong+fu+o,
     // xuao -> xu+ao, shiang -> shi+ang) so adjacent-key recovery can still fire.
@@ -1822,10 +1898,13 @@ std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
                     pushState(pos + len, edits, std::move(next));
                 }
             }
-            if (chunkEnd - pos >= 2) {
+            // Beyond the original budget, only complete syllables plus at
+            // most one unfinished final syllable enter the typo lattice.
+            if (chunkEnd - pos >= 2 && (!extendedInput || pos + 2 == n)) {
                 const auto sv = rawInput.substr(pos, 2);
                 if (sv == "zh" || sv == "ch" || sv == "sh") {
                     for (const auto &base : states) {
+                        if (base.primaryEdit == TypoEditKind::ExtraKey) continue;
                         LatticeState next = base;
                         next.segments.push_back(TypoSegment{
                             pos, pos + 2, std::string(sv), TypoEditKind::None,
@@ -1839,10 +1918,12 @@ std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
                 chunkEnd - pos >= 2 && rawInput[pos + 1] == 'h' &&
                 (rawInput[pos] == 'z' || rawInput[pos] == 'c' ||
                  rawInput[pos] == 's');
-            if (isValidPinyinInitialChar(rawInput[pos]) && !isDigraphStart) {
+            if (isValidPinyinInitialChar(rawInput[pos]) && !isDigraphStart &&
+                (!extendedInput || pos + 1 == n)) {
                 const auto sv = rawInput.substr(pos, 1);
                 if (!isValidMandarinSyllable(sv)) {
                     for (const auto &base : states) {
+                        if (base.primaryEdit == TypoEditKind::ExtraKey) continue;
                         LatticeState next = base;
                         next.segments.push_back(TypoSegment{
                             pos, pos + 1, std::string(sv), TypoEditKind::None,
@@ -1858,6 +1939,7 @@ std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
                     sv != "zh" && sv != "ch" && sv != "sh" &&
                     tables.validPrefixes.contains(std::string(sv))) {
                     for (const auto &base : states) {
+                        if (base.primaryEdit == TypoEditKind::ExtraKey) continue;
                         LatticeState next = base;
                         next.segments.push_back(TypoSegment{
                             pos, n, std::string(sv), TypoEditKind::None,
@@ -1871,6 +1953,40 @@ std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
             // B. Bounded 1-edit typo edges (deltaEdits = 1, only when edits == 0).
             if (edits > 0) {
                 continue;
+            }
+            // A single repeated boundary key can be omitted by the typist:
+            // dian + nao -> dian + ao.  Consume only the original bytes of
+            // each syllable; the preceding complete exact syllable proves
+            // the repeated key, and an explicit separator cannot be crossed.
+            if (pos > 0 && isPinyinVowel(rawInput[pos]) &&
+                (rawInput[pos - 1] == 'n' || rawInput[pos - 1] == 'g')) {
+                for (const auto &base : states) {
+                    if (base.segments.empty() ||
+                        base.segments.back().rawEnd != pos ||
+                        base.segments.back().syllable.size() < 2 ||
+                        base.segments.back().syllable.back() != rawInput[pos - 1] ||
+                        !std::all_of(base.segments.begin(), base.segments.end(),
+                                     [](const TypoSegment &seg) { return seg.isFullSyllable; })) {
+                        continue;
+                    }
+                    for (std::size_t len = 1; len <= maxLen; ++len) {
+                        std::string restored(1, rawInput[pos - 1]);
+                        restored.append(rawInput.substr(pos, len));
+                        if (!isValidMandarinSyllable(restored)) {
+                            continue;
+                        }
+                        const double penalty = treatAsValidPrefix ? 5.8 : 4.3;
+                        LatticeState next = base;
+                        next.segments.push_back(TypoSegment{
+                            pos, pos + len, std::move(restored), TypoEditKind::Omission,
+                            true, penalty});
+                        next.dpCost += penalty + 0.15;
+                        next.typoPenalty += penalty;
+                        next.primaryEdit = TypoEditKind::Omission;
+                        next.usesValidSyllableOmission = treatAsValidPrefix;
+                        pushState(pos + len, 1, std::move(next));
+                    }
+                }
             }
             for (std::size_t len = 2; len <= maxLen; ++len) {
                 const std::string key(rawInput.substr(pos, len));
@@ -1961,6 +2077,27 @@ std::vector<TypoPath> PinyinMatchPolicy::generateTypoPaths(
                             next.dpCost += target.penalty + 0.15;
                             next.typoPenalty += target.penalty;
                             next.primaryEdit = TypoEditKind::AdjacentKey;
+                            pushState(pos + len, 1, std::move(next));
+                        }
+                    }
+                }
+            }
+            // Extra-key correction is a single edited syllable with complete
+            // exact syllables on either side. Keep the original raw span; the
+            // seven-byte edge is only for a six-letter valid syllable plus one.
+            if (allowExtraKey) {
+                const auto extraLimit = std::min<std::size_t>(7, chunkEnd - pos);
+                for (std::size_t len = 3; len <= extraLimit; ++len) {
+                    for (const auto &target : extraKeyTargets(rawInput.substr(pos, len))) {
+                        for (const auto &base : states) {
+                            if (std::any_of(base.segments.begin(), base.segments.end(),
+                                            [](const auto &seg) { return !seg.isFullSyllable; })) continue;
+                            LatticeState next = base;
+                            next.segments.push_back(TypoSegment{pos, pos + len, target.syllable,
+                                TypoEditKind::ExtraKey, true, target.penalty});
+                            next.dpCost += target.penalty + 0.15;
+                            next.typoPenalty += target.penalty;
+                            next.primaryEdit = TypoEditKind::ExtraKey;
                             pushState(pos + len, 1, std::move(next));
                         }
                     }

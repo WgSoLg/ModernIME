@@ -1,5 +1,6 @@
 #include "native_pinyin_test_baseline.h"
 #include "modernime/core/candidate_model.h"
+#include "modernime/core/learning_store.h"
 #include "modernime/core/pinyin_match.h"
 #include "modernime/fcitx5/engine.h"
 #include "modernime/pinyin/pinyin_candidate_provider.h"
@@ -8,6 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -157,6 +159,34 @@ void naturalDictionaryCases(const std::filesystem::path &directory) {
         }
         digit = !digit;
     }
+    // A vowel can represent a shortened syllable rather than a complete
+    // vowel in a mixed spelling. Retrieve the exact word without changing
+    // the ranking policy or using a phrase-specific exception.
+    const Case mixedVowelCases[]{
+        {"aebte", "阿尔伯特"}, {"aqguanl", "安全管理"}, {"ozlianm", "欧洲联盟"},
+    };
+    for (const auto &item : mixedVowelCases) {
+        ++scenarios;
+        controller.reset();
+        type(controller, item.input);
+        const auto page = controller.page();
+        const auto position = indexOf(page, item.expected);
+        check(position < 9 && position < page.items.size(),
+              std::string(item.input) + " 完整混拼词须在前九项");
+        if (position < 9 && position < page.items.size()) {
+            const auto id = core::candidateIdentity(page.items[position], page);
+            const auto count = host.commits.size();
+            ++events;
+            check(id.consumedInputBytes == item.input.size() &&
+                      core::PinyinMatchPolicy::priority(item.input, id.fullPinyin) == 1 &&
+                      controller.handle({fcitx5::KeyKind::Digit, 0,
+                                         static_cast<char>('1' + position)}) &&
+                      host.commits.size() == count + 1 &&
+                      host.commits.back() == item.expected &&
+                      controller.page().rawInput.empty(),
+                  "混拼完整词须以原始输入跨度实际提交");
+        }
+    }
     // Restoring a trusted word from a later native batch must not duplicate
     // it when that batch is reached, or move the already displayed first word.
     provider.reset();
@@ -226,6 +256,41 @@ void naturalDictionaryCases(const std::filesystem::path &directory) {
           "明确英文模式保持原文aly上屏");
 }
 
+void mixedVowelLearningBoundary(const std::filesystem::path &directory) {
+    pinyin::PinyinDataPaths paths;
+    paths.learningStore = (directory / "mixed-boundary.sqlite3").string();
+    paths.userDictionary = (directory / "mixed-boundary-user.dict").string();
+    paths.dictionaryPacks = (directory / "mixed-boundary-packs").string();
+    pinyin::PinyinProviderOptions options;
+    options.contextLearningEnabled = false;
+    pinyin::PinyinCandidateProvider provider(paths, options);
+    RecordingHost host;
+    fcitx5::ControllerOptions controllerOptions;
+    controllerOptions.contextLearningEnabled = false;
+    fcitx5::ModernIMEController controller(host, &provider, controllerOptions);
+    controller.setSensitive(true);
+    checkFirstCommit(controller, host, "aqguanl", "安全管理", true);
+    check(provider.flush(), "敏感混拼后安全刷新");
+    {
+        core::LearningStore store(paths.learningStore);
+        check(store.open() && store.entryCount() == std::optional<std::size_t>(0),
+              "敏感混拼不写学习记录");
+    }
+    controller.setSensitive(false);
+    for (int i = 0; i < 3; ++i)
+        checkFirstCommit(controller, host, "aqguanl", "安全管理", true, true);
+    check(provider.flush(), "正常混拼学习落盘");
+    {
+        core::LearningStore store(paths.learningStore);
+        check(store.open() && store.entryCount().value_or(0) > 0,
+              "恢复普通模式后混拼完整提交可学习");
+    }
+    pinyin::PinyinCandidateProvider reopened(paths, options);
+    RecordingHost reopenedHost;
+    fcitx5::ModernIMEController reopenedController(reopenedHost, &reopened, controllerOptions);
+    checkFirstCommit(reopenedController, reopenedHost, "aqguanl", "安全管理", true);
+}
+
 void learnedVowelCases(const std::filesystem::path &directory) {
     pinyin::PinyinDataPaths paths;
     paths.learningStore = (directory / "learned.sqlite3").string();
@@ -279,6 +344,7 @@ int main() {
             std::cout << "独立隔离轮次=" << round << '\n';
             naturalDictionaryCases(directory.path);
             learnedVowelCases(directory.path);
+            mixedVowelLearningBoundary(directory.path);
         }
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

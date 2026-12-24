@@ -345,6 +345,26 @@ int worker(const std::string &addonDirectory, const std::string &mode) {
                         const auto list = ic.inputPanel().candidateList();
                         require(list != nullptr, "history candidate list exists");
                         if (phase == 0 && list->candidate(0).text().toString() == "Alpha42") {
+                            // Same focused native input context changes capability, as a
+                            // Qt editable field can do without resetting its composition.
+                            ic.setCapabilityFlags({fcitx::CapabilityFlag::Preedit, fcitx::CapabilityFlag::Sensitive});
+                            require(ic.hasFocus() && instance.inputMethod(&ic) == "modernime",
+                                    "sensitive transition retains the native input context");
+                            require(!ic.inputPanel().candidateList(), "sensitive transition clears the ordinary native history panel");
+                            list->candidate(0).select(&ic);
+                            require(ic.commits.empty(), "already displayed native history selection is stale in sensitive context");
+                            key(ic,FcitxKey_v); key(ic,FcitxKey_2);
+                            require(ic.inputPanel().clientPreedit().toString() == "v2",
+                                    "sensitive V+2 remains normal numeric composition instead of reopening history");
+                            key(ic,FcitxKey_1);
+                            require(ic.commits.empty(), "sensitive V+2 then selection cannot commit history");
+                            key(ic,FcitxKey_Escape);
+                            ic.setCapabilityFlags(fcitx::CapabilityFlag::Preedit);
+                            require(!ic.inputPanel().candidateList(), "leaving sensitivity does not restore prior history panel");
+                            key(ic,FcitxKey_v); key(ic,FcitxKey_2);
+                            const auto reopened = ic.inputPanel().candidateList();
+                            require(reopened && reopened->candidate(0).text().toString() == "Alpha42",
+                                    "ordinary native history explicitly reopens intact");
                             fcitx::KeyEvent search(&ic,fcitx::Key(FcitxKey_f,fcitx::KeyState::Ctrl)); ic.keyEvent(search);
                             require(search.accepted(), "Ctrl+F enters native clipboard search");
                             for (char c : std::string("ALPHA4")) key(ic,static_cast<fcitx::KeySym>(c));

@@ -197,7 +197,7 @@ public:
     }
 
     ~Impl() {
-        flushPendingAutoSave(true);
+        flushPendingAutoSave(SaveFeedback::Silent);
         if (toastTimerSourceId != 0) {
             g_source_remove(toastTimerSourceId);
             toastTimerSourceId = 0;
@@ -222,7 +222,7 @@ public:
     void show(SettingsPageId page, std::string_view target) {
         if (motion) { motion->finishTheme(); motion->cancelHint(); }
         if (searchPopover) gtk_popover_popdown(GTK_POPOVER(searchPopover));
-        flushPendingAutoSave(true);
+        flushPendingAutoSave(SaveFeedback::FailuresOnly);
         const bool learningBehavior = page == SettingsPageId::Learning &&
             (target == "learning-enabled" || target == "context-learning");
         const auto visiblePage = learningBehavior ? SettingsPageId::Input : settingsNavigationOwner(page);
@@ -669,7 +669,7 @@ private:
                 }
             },
             [this] {
-                flushPendingAutoSave(true);
+                flushPendingAutoSave(SaveFeedback::Silent);
                 return !model.dirty() && !dictionaryPage->hasUnsavedChanges() &&
                        !clipboardPage->hasPendingOperations() && !learningPage->hasPendingOperations();
             },
@@ -879,6 +879,7 @@ private:
         return false;
     }
 
+    enum class SaveFeedback { Silent, FailuresOnly, All };
     enum class ToastTone { Info, Success, Warning, Error };
     enum class ToastAction { None, UndoDefaults, RetrySave, FocusIssue, ReloadFromDisk, Dismiss };
 
@@ -955,7 +956,7 @@ private:
         if (action == ToastAction::UndoDefaults) {
             undoDefaults();
         } else if (action == ToastAction::RetrySave) {
-            commitAutoSave(false);
+            commitAutoSave(SaveFeedback::All);
         } else if (action == ToastAction::FocusIssue) {
             if (!pendingIssueKey.empty()) focusValidationIssue(pendingIssueKey);
         } else if (action == ToastAction::ReloadFromDisk) {
@@ -964,6 +965,11 @@ private:
                 showToast(error.empty() ? "重新加载失败" : error, ToastTone::Error, ToastAction::Dismiss, "关闭", 0);
                 return;
             }
+            // Reload explicitly discards the previous local intent and undo
+            // baseline; neither may carry over to an unrelated subsequent edit.
+            undoSnapshot.reset();
+            pendingDefaultsToast = false;
+            suppressNextSaveToast = false;
             refreshSettingsPages();
             updateActionState();
             requestOverviewRefresh();
@@ -1018,7 +1024,7 @@ private:
             +[](gpointer data) -> gboolean {
                 (*static_cast<SharedLifetime *>(data))->withOwner([](Impl &owner) {
                     owner.autoSaveSourceId = 0;
-                    owner.commitAutoSave(false);
+                    owner.commitAutoSave(SaveFeedback::All);
                 });
                 return G_SOURCE_REMOVE;
             },
@@ -1028,23 +1034,23 @@ private:
             });
     }
 
-    void flushPendingAutoSave(bool quiet) {
+    void flushPendingAutoSave(SaveFeedback feedback) {
         if (autoSaveSourceId != 0) {
             cancelAutoSave();
             if (model.dirty() && model.validation().valid) {
-                commitAutoSave(quiet);
+                commitAutoSave(feedback);
             }
         }
     }
 
-    bool commitAutoSave(bool quiet) {
+    bool commitAutoSave(SaveFeedback feedback) {
         cancelAutoSave();
         if (!model.dirty()) {
             return true;
         }
         const auto validation = model.validation();
         if (!validation.valid) {
-            if (!quiet) {
+            if (feedback != SaveFeedback::Silent) {
                 const auto message = validation.issues.empty()
                     ? std::string("当前设置无法保存")
                     : validation.issues.front().message;
@@ -1059,7 +1065,7 @@ private:
         std::string error;
         const bool saved = model.save(&error);
         if (!saved) {
-            if (!quiet) {
+            if (feedback != SaveFeedback::Silent) {
                 const bool conflict = model.lastSaveResult().status == core::SettingsSaveStatus::Conflict;
                 showToast(error.empty() ? "设置保存失败" : error,
                           ToastTone::Error,
@@ -1070,7 +1076,7 @@ private:
         }
 
         savedStatusHash = model.savedContentHash();
-        if (!quiet) {
+        if (feedback == SaveFeedback::All) {
             if (pendingDefaultsToast) {
                 pendingDefaultsToast = false;
                 showToast("已恢复默认设置", ToastTone::Info, ToastAction::UndoDefaults, "撤销", 5000);
@@ -1104,13 +1110,13 @@ private:
         if (response != GTK_RESPONSE_YES) {
             return;
         }
-        flushPendingAutoSave(true);
+        flushPendingAutoSave(SaveFeedback::Silent);
         undoSnapshot = model.savedSettings();
         model.editDefaults();
         pendingDefaultsToast = true;
         refreshSettingsPages();
         updateActionState();
-        commitAutoSave(false);
+        commitAutoSave(SaveFeedback::All);
     }
 
     void undoDefaults() {
@@ -1124,9 +1130,14 @@ private:
         model.setSettings(previous);
         refreshSettingsPages();
         updateActionState();
-        commitAutoSave(false);
+        const bool saved = commitAutoSave(SaveFeedback::All);
         restoringTheme = false;
-        showToast("已撤销恢复默认", ToastTone::Success, ToastAction::None, {}, 2200);
+        // A failed save retains the complete edited settings for RetrySave
+        // (or an explicit reload). Do not overwrite its actionable error toast.
+        suppressNextSaveToast = false;
+        if (saved) {
+            showToast("已撤销恢复默认", ToastTone::Success, ToastAction::None, {}, 2200);
+        }
     }
 
     void refreshSettingsPages() {
@@ -1139,9 +1150,9 @@ private:
 
     bool prepareUpdateRestart() {
         if (!dictionaryPage->confirmLeave()) return false;
-        flushPendingAutoSave(true);
+        flushPendingAutoSave(SaveFeedback::Silent);
         if (!model.dirty()) return true;
-        if (model.validation().valid && commitAutoSave(true)) return true;
+        if (model.validation().valid && commitAutoSave(SaveFeedback::Silent)) return true;
         auto *dialog = gtk_message_dialog_new(GTK_WINDOW(windowOwner.get()), GTK_DIALOG_MODAL,
             GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "当前存在未保存或无效的设置，更新前如何处理？");
         gtk_dialog_add_button(GTK_DIALOG(dialog), "暂不更新", GTK_RESPONSE_CANCEL);
@@ -1163,12 +1174,12 @@ private:
 
     void requestClose() {
         if (!dictionaryPage->confirmLeave()) return;
-        flushPendingAutoSave(true);
+        flushPendingAutoSave(SaveFeedback::Silent);
         if (!model.dirty()) {
             hideWindow();
             return;
         }
-        if (model.validation().valid && commitAutoSave(true)) {
+        if (model.validation().valid && commitAutoSave(SaveFeedback::Silent)) {
             hideWindow();
             return;
         }

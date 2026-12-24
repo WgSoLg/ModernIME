@@ -51,7 +51,10 @@ struct SurroundingContext final {
 // with updateSurroundingText(); only that notification authorizes reuse.
 class SurroundingContextCache final {
 public:
-    void observe(const fcitx::SurroundingText &text);
+    // The caller may request an ephemeral editing projection only for an
+    // authorized editable context. The cached language window remains 32 chars.
+    void observe(const fcitx::SurroundingText &text,
+                 std::optional<PairDocumentObservation> *editWindow = nullptr);
     SurroundingContext current(const fcitx::SurroundingText &text) const;
     void invalidate();
 
@@ -63,6 +66,8 @@ std::pair<std::string, std::string>
 extractSurroundingContext(const fcitx::SurroundingText &text,
                           std::size_t maxChars);
 std::optional<KeyEvent> translateKey(const fcitx::Key &key,
+                                     const KeyBindings &bindings = {});
+std::optional<KeyEvent> translateKey(const fcitx::KeyEvent &event,
                                      const KeyBindings &bindings = {});
 
 // 中英混输边界：大写字母或直通数字到来时，先提交已有拼音组合，再把

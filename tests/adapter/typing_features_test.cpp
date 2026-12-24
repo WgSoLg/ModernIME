@@ -118,6 +118,156 @@ void testPairs(fcitx::Instance &instance) {
     check(punctuation('(') && doc.text == "（", "sensitive input retains ordinary punctuation without pair");
 }
 
+// A focused application's own editor actions (e.g. clear and load a template)
+// can publish the original text again without any intervening keyboard event.
+void testPairOwnershipAfterReportedExternalEdit(fcitx::Instance &instance) {
+    using namespace fcitx5;
+    ModernIMEInputMethod engine(&instance.addonManager());
+    const auto entries = engine.listInputMethods();
+    for (const auto key : {FcitxKey_parenright, FcitxKey_BackSpace, FcitxKey_Delete}) {
+        Document doc(instance.inputContextManager(), "typing-external-edit");
+        fcitx::InputContextEvent in(&doc, fcitx::EventType::InputContextFocusIn);
+        engine.activate(entries.front(), in);
+        auto *state = engine.state(&doc);
+        const auto send = [&](fcitx::KeySym symbol) {
+            fcitx::KeyEvent event(&doc, fcitx::Key(symbol));
+            engine.keyEvent(entries.front(), event);
+            return event.accepted();
+        };
+        const auto report = [&](std::string text, std::size_t cursor) {
+            doc.text = std::move(text); doc.cursor = cursor; doc.sync();
+            state->syncSurroundingContext(true);
+        };
+        report("前后", 1);
+        check(send(FcitxKey_parenleft) && doc.text == "前（）后",
+              "external-edit fixture opens pair between existing text");
+        // Qt first reports the committed text after the closer, before the
+        // forwarded Left moves the real cursor inside. Both are valid.
+        report("前（）后", 3);
+        report("前（）后", 2);
+        report("", 0); // editor reports a genuinely empty surrounding text
+        report("前（）后", 2); // editor reloads a new, unrelated identical pair
+        if (key == FcitxKey_parenright) {
+            check(send(key) && doc.text == "前（））后" && doc.cursor == 3,
+                  "reported external replacement must not skip foreign closer");
+        } else {
+            check(!send(key), "reported external replacement must not delete foreign pair");
+            doc.forwardKey(fcitx::Key(key));
+            check(doc.text == (key == FcitxKey_BackSpace ? "前）后" : "前（后"),
+                  "ordinary application deletion removes one character only");
+        }
+    }
+}
+
+void testPairSurvivesUnseenDocumentRegion(fcitx::Instance &instance) {
+    using namespace fcitx5;
+    ModernIMEInputMethod engine(&instance.addonManager());
+    const auto entries = engine.listInputMethods();
+    Document doc(instance.inputContextManager(), "typing-pair-window");
+    fcitx::InputContextEvent in(&doc, fcitx::EventType::InputContextFocusIn);
+    engine.activate(entries.front(), in);
+    auto *state = engine.state(&doc);
+    const auto send = [&](fcitx::KeySym symbol) {
+        fcitx::KeyEvent event(&doc, fcitx::Key(symbol));
+        engine.keyEvent(entries.front(), event);
+        return event.accepted();
+    };
+    const auto report = [&](std::string text, std::size_t cursor) {
+        doc.text = std::move(text); doc.cursor = cursor; doc.sync();
+        state->syncSurroundingContext(true);
+    };
+    report("前\n后", 2);
+    check(send(FcitxKey_parenleft) && doc.text == "前\n（）后",
+          "pair after a line boundary is inserted normally");
+    report("前\n（）后", 3);
+    report("前\n（）后", 1); // mouse moves to a different line; suffix is not visible
+    report("前\n（）后", 3);
+    check(send(FcitxKey_parenright) && doc.text == "前\n（）后" && doc.cursor == 4,
+          "clipped previous line cannot prove an owned pair disappeared");
+    report("前后", 1);
+    check(send(FcitxKey_parenleft), "pair before control-filtering fixture");
+    report("前（）后", 2);
+    report("前（\x01）后", 3); // filtered control makes projected offsets ambiguous
+    report("前（）后", 2);
+    check(send(FcitxKey_parenright) && doc.text == "前（）后" && doc.cursor == 3,
+          "filtered control cannot invent contradictory ownership evidence");
+}
+
+// Fcitx cursor offsets are local to the host-reported surrounding text.
+// A frontend may change that window without changing the actual document.
+void testPairSurvivesHostWindowShift(fcitx::Instance &instance) {
+    using namespace fcitx5;
+    ModernIMEInputMethod engine(&instance.addonManager());
+    const auto entries = engine.listInputMethods();
+    for (const auto key : {FcitxKey_parenright, FcitxKey_BackSpace, FcitxKey_Delete}) {
+        Document doc(instance.inputContextManager(), "typing-window-shift");
+        fcitx::InputContextEvent in(&doc, fcitx::EventType::InputContextFocusIn);
+        engine.activate(entries.front(), in);
+        auto *state = engine.state(&doc);
+        const auto send = [&](fcitx::KeySym symbol) {
+            fcitx::KeyEvent event(&doc, fcitx::Key(symbol));
+            engine.keyEvent(entries.front(), event);
+            return event.accepted();
+        };
+        const auto reportWindow = [&](std::string text, std::size_t cursor) {
+            doc.text = std::move(text); doc.cursor = cursor; doc.sync();
+            state->syncSurroundingContext(true);
+        };
+        reportWindow("甲前后乙", 2);
+        check(send(FcitxKey_parenleft) && doc.text == "甲前（）后乙",
+              "window-shift fixture owns a pair in surrounding text");
+        reportWindow("甲前（）后乙", 3);
+        // Only the host's local projection changes, not the actual pair.
+        reportWindow("（）后乙", 1);
+        reportWindow("后乙", 1);
+        // A different local region may have exactly the same external anchors
+        // but no pair. Its nonempty report is indistinguishable from deletion.
+        reportWindow("甲前后乙", 2);
+        reportWindow("甲前（）后乙", 3);
+        check(send(key), "unseen pair after local window shift retains ownership");
+        if (key == FcitxKey_parenright) {
+            check(doc.text == "甲前（）后乙" && doc.cursor == 4,
+                  "closing an owned pair after local window shift must skip exactly once");
+        } else {
+            check(doc.text == "甲前后乙" && doc.cursor == 2,
+                  "empty owned pair after local window shift must delete exactly once");
+        }
+    }
+}
+
+void testNestedPairNotificationOwnership(fcitx::Instance &instance) {
+    using namespace fcitx5;
+    ModernIMEInputMethod engine(&instance.addonManager());
+    const auto entries = engine.listInputMethods();
+    Document doc(instance.inputContextManager(), "typing-nested-notification");
+    fcitx::InputContextEvent in(&doc, fcitx::EventType::InputContextFocusIn);
+    engine.activate(entries.front(), in);
+    auto *state = engine.state(&doc);
+    const auto send = [&](fcitx::KeySym symbol) {
+        fcitx::KeyEvent event(&doc, fcitx::Key(symbol));
+        engine.keyEvent(entries.front(), event);
+        return event.accepted();
+    };
+    const auto report = [&](std::string text, std::size_t cursor) {
+        doc.text = std::move(text); doc.cursor = cursor; doc.sync();
+        state->syncSurroundingContext(true);
+    };
+    report("前后", 1);
+    check(send(FcitxKey_parenleft) && doc.text == "前（）后",
+          "nested notification fixture opens outer pair");
+    report("前（）后", 3); // legacy client first reports cursor after commit
+    report("前（）后", 2);
+    check(send(FcitxKey_bracketleft) && doc.text == "前（【】）后",
+          "nested notification fixture opens inner pair");
+    report("前（【】）后", 4);
+    report("前（【】）后", 3);
+    check(send(FcitxKey_BackSpace) && doc.text == "前（）后" && doc.cursor == 2,
+          "confirmed empty inner pair deletes exactly once");
+    report("前（）后", 2);
+    check(send(FcitxKey_parenright) && doc.text == "前（）后" && doc.cursor == 3,
+          "observed inner deletion must retain outer ownership");
+}
+
 void testContextCacheHostEdits(fcitx::Instance &instance) {
     Document doc(instance.inputContextManager());
     fcitx5::FcitxEngineHost host(doc);
@@ -139,6 +289,73 @@ void testContextCacheHostEdits(fcitx::Instance &instance) {
     window = cache.current(doc.surroundingText());
     check(window.first == "你好" && window.second.empty(),
           "surrounding replacement invalidates the previous context projection");
+}
+
+void testSharedPairContextProjection(fcitx::Instance &instance) {
+    using namespace fcitx5;
+    Document doc(instance.inputContextManager());
+    FcitxEngineHost host(doc);
+    ModernIMEController controller(host);
+    SurroundingContextCache cache;
+    host.setController(controller, &cache);
+    const auto compare = [&](std::string before, std::string after,
+                             bool rightEdgeVisible, bool contiguous) {
+        doc.text = before + after;
+        doc.cursor = fcitx::utf8::length(before);
+        doc.sync();
+        cache.observe(doc.surroundingText());
+        const auto expectedContext = cache.current(doc.surroundingText());
+        const auto expectedEdit = host.textEditContext();
+        std::optional<PairDocumentObservation> sharedEdit;
+        cache.observe(doc.surroundingText(), &sharedEdit);
+        const auto sharedContext = cache.current(doc.surroundingText());
+        check(sharedContext.first == expectedContext.first &&
+              sharedContext.second == expectedContext.second &&
+              sharedContext.availability == expectedContext.availability,
+              "shared notification preserves exact 32-character language projection");
+        check(sharedEdit && expectedEdit && sharedEdit->context == *expectedEdit,
+              "shared notification preserves exact authorized 256-character edit projection");
+        check(sharedEdit->rightEdgeVisible == rightEdgeVisible &&
+              sharedEdit->contiguous == contiguous,
+              "ownership evidence distinguishes true right edge and filtered controls");
+        return std::pair{sharedContext, sharedEdit->context};
+    };
+    compare("", "", true, true);
+    compare("前（", "）后", true, true);
+    const auto [language, edit] = compare(std::string(300, 'a') + "甲乙\x01\t丙",
+        "丁\x02\t戊" + std::string(300, 'b'), false, false);
+    check(language.first == std::string(27, 'a') + "甲乙\t丙" &&
+          language.second == "丁\t戊" + std::string(28, 'b') &&
+          edit.before == std::string(251, 'a') + "甲乙\t丙" &&
+          edit.after == "丁\t戊" + std::string(252, 'b'),
+          "32/256 limits count raw UTF-8 codepoints before filtering");
+    compare(std::string(300, 'a') + "前\n甲\x01乙", "后\r下一行" + std::string(300, 'b'),
+            false, false);
+    const auto [line, lineEdit] = compare("前\n", "\n后", false, true);
+    check(line.availability == ContextAvailability::Invalidated &&
+          lineEdit.before.empty() && lineEdit.after.empty(),
+          "language empty line invalidation differs from valid editing boundary");
+    compare(std::string(500000, 'a') + "甲（", "）乙" + std::string(300, 'b'), false, true);
+
+    std::optional<PairDocumentObservation> selectedEdit = PairDocumentObservation{};
+    doc.surroundingText().setCursor(0, 2);
+    cache.observe(doc.surroundingText(), &selectedEdit);
+    check(!selectedEdit && !host.textEditContext(), "selection rejects edit projection");
+    doc.sync();
+    doc.focusOut();
+    check(!host.textEditContext(), "unfocused input cannot expose edit projection");
+    doc.focusIn();
+    doc.setCapabilityFlags(doc.capabilityFlags() |
+                           fcitx::CapabilityFlag::Password);
+    check(!host.textEditContext(), "Password-only input cannot expose edit projection");
+    doc.setCapabilityFlags(fcitx::CapabilityFlag::SurroundingText);
+    doc.setCapabilityFlags(doc.capabilityFlags() | fcitx::CapabilityFlag::Sensitive);
+    check(!host.textEditContext(), "Sensitive-only input cannot expose edit projection");
+    doc.setCapabilityFlags(fcitx::CapabilityFlag::SurroundingText);
+    doc.surroundingText().invalidate();
+    selectedEdit = PairDocumentObservation{};
+    cache.observe(doc.surroundingText(), &selectedEdit);
+    check(!selectedEdit && !host.textEditContext(), "invalid surrounding text cannot expose edit projection");
 }
 
 void testSmartPunctuation(fcitx::Instance &instance) {
@@ -621,6 +838,11 @@ void testShiftUppercaseLeftRightAndFallbackPairs(fcitx::Instance &instance) {
     // 2. Fallback auto-pair without SurroundingText (survives Shift modifier!).
     doc.text.clear();
     doc.cursor = 0;
+    // External document clearing is invisible without SurroundingText. Model
+    // the application's real IM reset so the just-committed Linux token is
+    // not mistaken for text at the new cursor. All original assertions remain.
+    fcitx::InputContextEvent documentReset(&doc, fcitx::EventType::InputContextReset);
+    engine.reset(entry, documentReset);
     check(!send(fcitx::Key(FcitxKey_Shift_L)), "Shift press before quote preserves fallback context");
     check(send(fcitx::Key(FcitxKey_quotedbl, fcitx::KeyState::Shift)),
           "Shift+quote inserts Chinese quote pair in !SurroundingText app");
@@ -648,6 +870,335 @@ void testShiftUppercaseLeftRightAndFallbackPairs(fcitx::Instance &instance) {
     engine.deactivate(entry, in);
 }
 
+
+// Real key dispatch, including the application's handling of printable keys
+// the input method deliberately passes through.
+void testExplicitUppercaseLiteralPunctuation(fcitx::Instance &instance) {
+    struct Case {
+        const char *keys;
+        const char *expected;
+        bool surrounding;
+    };
+    for (const auto &probe : {
+        Case{"ABC+DEF-XYZ.", "ABC+DEF-XYZ.", true},
+        Case{"ABC=DEF,", "ABC=DEF,", true},
+        Case{"USB(CPU)", "USB(CPU)", true},
+        Case{"HTTP://EXAMPLE.COM", "HTTP://EXAMPLE.COM", false},
+        Case{"nihao,", "你好，", true}}) {
+        fcitx5::ModernIMEInputMethod engine(&instance.addonManager());
+        const auto entries = engine.listInputMethods();
+        const auto &entry = entries.front();
+        Document doc(instance.inputContextManager(), "typing-test");
+        if (!probe.surrounding) doc.setCapabilityFlags(fcitx::CapabilityFlags{});
+        fcitx::InputContextEvent in(&doc, fcitx::EventType::InputContextFocusIn);
+        engine.activate(entry, in);
+        auto &controller = engine.state(&doc)->controller();
+        auto send = [&](fcitx::Key key, bool release = false) {
+            fcitx::KeyEvent event(&doc, key, release);
+            engine.keyEvent(entry, event);
+            return event.accepted();
+        };
+        for (char ch : std::string_view(probe.keys)) {
+            const bool shift = (ch >= 'A' && ch <= 'Z') ||
+                std::string_view(":!@#$%^&*()_+{}|\"<>?").find(ch) !=
+                    std::string_view::npos;
+            if (shift) send(fcitx::Key(FcitxKey_Shift_L));
+            const auto key = fcitx::Key(
+                static_cast<fcitx::KeySym>(static_cast<unsigned char>(ch)),
+                shift ? fcitx::KeyStates(fcitx::KeyState::Shift) : fcitx::KeyStates());
+            if (!send(key)) doc.commitString(std::string(1, ch));
+            if (shift) send(fcitx::Key(FcitxKey_Shift_L), true);
+        }
+        if (!controller.page().rawInput.empty())
+            check(send(fcitx::Key(FcitxKey_Return)), "explicit finish for pending literal");
+        check(controller.page().rawInput.empty(), "literal punctuation commits pending input");
+        check(doc.text == probe.expected, probe.keys);
+        check(controller.active(), "literal punctuation never toggles Chinese mode");
+        engine.deactivate(entry, in);
+    }
+    // Do not infer English punctuation from surrounding text after the host
+    // revokes the capability but leaves its old buffer valid.
+    fcitx5::ModernIMEInputMethod engine(&instance.addonManager());
+    const auto entries = engine.listInputMethods();
+    const auto &entry = entries.front();
+    Document doc(instance.inputContextManager(), "typing-test");
+    doc.surroundingText().setText("ABC", 3, 3);
+    doc.setCapabilityFlags(fcitx::CapabilityFlags{});
+    fcitx::InputContextEvent in(&doc, fcitx::EventType::InputContextFocusIn);
+    engine.activate(entry, in);
+    fcitx::KeyEvent comma(&doc, fcitx::Key(FcitxKey_comma));
+    engine.keyEvent(entry, comma);
+    check(comma.accepted() && doc.text == "，",
+          "revoked surrounding capability cannot leak stale ASCII context");
+    engine.deactivate(entry, in);
+
+    Document chinese(instance.inputContextManager(), "typing-test");
+    fcitx::InputContextEvent chineseIn(&chinese, fcitx::EventType::InputContextFocusIn);
+    engine.activate(entry, chineseIn);
+    auto &controller = engine.state(&chinese)->controller();
+    for (char ch : std::string_view("ni")) {
+        fcitx::KeyEvent event(&chinese, fcitx::Key(std::string(1, ch)));
+        engine.keyEvent(entry, event);
+        check(event.accepted(), "Chinese pinyin accepted");
+    }
+    check(controller.page().items.size() > 1, "Chinese list can paginate");
+    controller.setPageBoundaries({{0, 1}, {1, controller.page().items.size()}});
+    fcitx::KeyEvent next(&chinese, fcitx::Key(FcitxKey_equal));
+    engine.keyEvent(entry, next);
+    check(next.accepted() && controller.page().rawInput == "ni" &&
+          controller.currentPageIndex() == 1 && chinese.text.empty(),
+          "normal Chinese equal key still navigates without committing input");
+    engine.deactivate(entry, chineseIn);
+}
+
+
+// Compare committed document and current preedit via the real Fcitx key path.
+// This includes ASCII keys deliberately forwarded to the application.
+void testStructuredLiteralInput(fcitx::Instance &instance) {
+    unsigned failures = 0;
+    auto expect = [&](bool ok, std::string_view message) {
+        if (!ok) { std::cerr << "structured input: " << message << '\n'; ++failures; }
+    };
+    const auto withEditor = [&](bool surrounding, const auto &exercise) {
+        fcitx5::ModernIMEInputMethod engine(&instance.addonManager());
+        const auto entries = engine.listInputMethods();
+        const auto &entry = entries.front();
+        Document doc(instance.inputContextManager(), "structured-input-test");
+        if (!surrounding) doc.setCapabilityFlags(fcitx::CapabilityFlags{});
+        fcitx::InputContextEvent in(&doc, fcitx::EventType::InputContextFocusIn);
+        engine.activate(entry, in);
+        auto &controller = engine.state(&doc)->controller();
+        auto send = [&](fcitx::Key key, bool release = false) {
+            fcitx::KeyEvent event(&doc, key, release);
+            engine.keyEvent(entry, event);
+            return event.accepted();
+        };
+        auto type = [&](std::string_view keys) {
+            for (char ch : keys) {
+                const bool shift = (ch >= 'A' && ch <= 'Z') ||
+                    std::string_view(":!@#$%^&*()_+{}|\"<>?").find(ch) != std::string_view::npos;
+                if (shift) send(fcitx::Key(FcitxKey_Shift_L));
+                const auto key = fcitx::Key(static_cast<fcitx::KeySym>(static_cast<unsigned char>(ch)),
+                    shift ? fcitx::KeyStates(fcitx::KeyState::Shift) : fcitx::KeyStates());
+                if (!send(key)) doc.commitString(std::string(1, ch));
+                if (shift) send(fcitx::Key(FcitxKey_Shift_L), true);
+            }
+        };
+        auto reset = [&](bool refocus = false) {
+            if (refocus) {
+                fcitx::InputContextEvent out(&doc, fcitx::EventType::InputContextFocusOut);
+                engine.deactivate(entry, out);
+                doc.focusOut();
+                doc.focusIn();
+                engine.activate(entry, in);
+            } else {
+                fcitx::InputContextEvent event(&doc, fcitx::EventType::InputContextReset);
+                engine.reset(entry, event);
+            }
+        };
+        exercise(doc, controller, send, type, reset);
+        engine.deactivate(entry, in);
+    };
+    // A deliberately capitalized complete ASCII identity followed by a
+    // number continues the typed identifier; digit-selection remains Chinese.
+    for (const auto keys : {"USB3", "USB3.0", "IPv6", "H2O",
+                            "RTX4090", "Python3", "HTTP2"}) {
+        withEditor(true, [&](auto &doc, auto &ctrl, auto &send, auto &type, auto &) {
+            const std::string_view all(keys);
+            const auto number = all.find_first_of("0123456789");
+            type(all.substr(0, number));
+            type(all.substr(number));
+            const auto label = std::string(keys);
+            expect(doc.text.empty() && ctrl.page().rawInput == keys, label + ": digits remain editable");
+            expect(ctrl.page().items.size() == 1 && ctrl.page().items[0].text == keys,
+                   label + ": one exact identifier");
+            send(fcitx::Key(FcitxKey_Return));
+            expect(doc.text == keys && ctrl.page().rawInput.empty(), label + ": commits unchanged");
+        });
+    }
+    withEditor(false, [&](auto &doc, auto &ctrl, auto &send, auto &type, auto &) {
+        type("USB3");
+        expect(doc.text.empty() && ctrl.structuredLiteralMode(), "no-surrounding identifier remains editable");
+        send(fcitx::Key(FcitxKey_BackSpace));
+        type("4");
+        expect(ctrl.page().rawInput == "USB4", "identifier digit can be edited");
+        send(fcitx::Key(FcitxKey_Return));
+        type("nihao1");
+        expect(doc.text == "USB4你好", "identifier confirmation restores ordinary numeric selection");
+    });
+    withEditor(true, [&](auto &, auto &ctrl, auto &, auto &type, auto &) {
+        fcitx5::ControllerOptions options;
+        options.smartPunctuation = false;
+        ctrl.setOptions(options);
+        type("USB3");
+        expect(!ctrl.structuredLiteralMode(), "disabled smart input keeps existing digit selection");
+    });
+    withEditor(true, [&](auto &doc, auto &ctrl, auto &send, auto &type, auto &) {
+        type("Python");
+        expect(ctrl.page().items.size() >= 2, "existing spelling alternatives remain available");
+        if (ctrl.page().items.size() < 2) return;
+        const auto alternative = ctrl.page().items[1].text;
+        expect(ctrl.handle({fcitx5::KeyKind::NextCandidate}) && ctrl.page().cursor == 1,
+               "explicit navigation selects an alternative");
+        send(fcitx::Key(FcitxKey_2));
+        expect(doc.text == alternative && ctrl.page().rawInput.empty(),
+               "navigation preserves explicit numbered spelling selection");
+    });
+    // A genuine mixed-language lexical candidate must remain selectable
+    // by its existing number. It is not an English spelling prediction.
+    withEditor(true, [&](auto &doc, auto &ctrl, auto &send, auto &type, auto &) {
+        type("DockerRongQi");
+        const auto &page = ctrl.page();
+        const auto it = std::find_if(page.items.begin(), page.items.end(),
+            [](const auto &item) { return item.text == "Docker容器"; });
+        expect(it != page.items.end(), "existing mixed-language word is available");
+        if (it == page.items.end()) return;
+        const auto i = static_cast<std::size_t>(std::distance(page.items.begin(), it));
+        expect(i < 9, "existing mixed-language word is on the numeric first page");
+        if (i >= 9) return;
+        const auto n = page.items.size();
+        if (n <= 9) ctrl.setPageBoundaries({{0, n}});
+        else ctrl.setPageBoundaries({{0, 9}, {9, n}});
+        send(fcitx::Key(static_cast<fcitx::KeySym>(FcitxKey_1 + i)));
+        expect(doc.text == "Docker容器" && ctrl.page().rawInput.empty(),
+               "number selects genuine mixed-language word, not literal continuation");
+    });
+    for (const auto keys : {"www.example.com", "https://dev.example.net/a?q=1",
+                            "HTTP://EXAMPLE.COM:8080", "USER@Example.COM",
+                            "ABC+DEF-XYZ."}) {
+        for (bool surrounding : {true, false}) {
+            withEditor(surrounding, [&](auto &doc, auto &ctrl, auto &send, auto &type, auto &) {
+                type(keys);
+                const auto label = std::string(keys) + (surrounding ? " with context" : " without context");
+                expect(doc.text.empty() && ctrl.page().rawInput == keys, label + ": stays editable as one token");
+                expect(ctrl.page().items.size() == 1 && ctrl.page().items[0].text == keys,
+                       label + ": one exact candidate");
+                send(fcitx::Key(FcitxKey_Return));
+                expect(doc.text == keys && ctrl.page().rawInput.empty(), label + ": commits exactly once");
+                expect(ctrl.active(), label + ": retains Chinese mode");
+            });
+        }
+    }
+    withEditor(true, [&](auto &doc, auto &ctrl, auto &send, auto &type, auto &) {
+        type("www.example.com");
+        send(fcitx::Key(FcitxKey_Left));
+        send(fcitx::Key(FcitxKey_BackSpace));
+        type("a");
+        expect(ctrl.page().rawInput == "www.example.cam" && doc.text.empty(), "middle edit is reversible");
+        expect(ctrl.select(0) && doc.text == "www.example.cam", "click uses current exact candidate");
+        type("www.cancel.net");
+        send(fcitx::Key(FcitxKey_Escape));
+        expect(ctrl.page().rawInput.empty() && doc.text == "www.example.cam", "escape cancels full pending literal");
+        type("https://example.net");
+        doc.setCapabilityFlags(fcitx::CapabilityFlag::Password);
+        send(fcitx::Key(FcitxKey_Escape));
+        expect(ctrl.page().rawInput.empty() && doc.text == "www.example.cam", "sensitive transition drops literal");
+    });
+    // A context-free client can verify only the contiguous bare-key run.
+    for (const auto &[keys, expected] : {
+             std::pair{"192.168.10.0/24", "192.168.10.0/24"},
+             std::pair{"0.0.0.0/0", "0.0.0.0/0"},
+             std::pair{"255.255.255.255/32", "255.255.255.255/32"},
+             std::pair{"172.16.12.10/31", "172.16.12.10/31"},
+             std::pair{"256.168.1.0/24", "256.168.1.0、24"},
+             std::pair{"1.2.3.4.5/24", "1.2.3.4.5、24"},
+             std::pair{"01.2.3.4/24", "01.2.3.4、24"},
+             std::pair{"1.2.3/24", "1.2.3、24"},
+             std::pair{"1/2", "1、2"},
+             std::pair{"2026/12/24", "2026、12、24"},
+             std::pair{"1.2.3.4/24/5", "1.2.3.4/24、5"}}) {
+        withEditor(false, [&](auto &doc, auto &, auto &, auto &type, auto &) {
+            type(keys);
+            expect(doc.text == expected, std::string(keys) + " preserves only a canonical IPv4 separator");
+        });
+    }
+    withEditor(false, [&](auto &doc, auto &, auto &, auto &type, auto &reset) {
+        type("192.168.0.1"); reset(); type("/");
+        expect(doc.text == "192.168.0.1、", "reset invalidates bare address evidence");
+    });
+    withEditor(false, [&](auto &doc, auto &, auto &, auto &type, auto &reset) {
+        type("192.168.0.1"); reset(true); type("/");
+        expect(doc.text == "192.168.0.1、", "focus boundary invalidates bare address evidence");
+    });
+    withEditor(false, [&](auto &doc, auto &, auto &send, auto &type, auto &) {
+        type("192.168.0.1"); send(fcitx::Key(FcitxKey_Left)); type("/");
+        expect(doc.text.ends_with("、"), "navigation invalidates bare address evidence");
+    });
+    withEditor(false, [&](auto &doc, auto &ctrl, auto &, auto &type, auto &) {
+        fcitx5::ControllerOptions options;
+        options.punctuationOverrides = {{'/', "／"}};
+        ctrl.setOptions(options);
+        type("192.168.0.1/24");
+        expect(doc.text == "192.168.0.1／24", "custom separator wins even on IPv4");
+    });
+    withEditor(false, [&](auto &doc, auto &ctrl, auto &, auto &type, auto &) {
+        fcitx5::ControllerOptions options;
+        options.smartPunctuation = false;
+        ctrl.setOptions(options);
+        type("192.168.0.1/24");
+        expect(doc.text == "192。168。0。1、24", "disabled smart punctuation keeps prior behavior");
+    });
+    withEditor(false, [&](auto &doc, auto &ctrl, auto &, auto &type, auto &) {
+        type("192.168.0.1"); ctrl.setSensitive(true); ctrl.setSensitive(false); type("/");
+        expect(doc.text == "192.168.0.1、", "sensitive boundary invalidates bare address evidence");
+    });
+    withEditor(false, [&](auto &doc, auto &, auto &, auto &type, auto &) {
+        type("192.168.0.1/24nihao1");
+        expect(doc.text == "192.168.0.1/24你好", "bare address never intercepts Chinese candidate number");
+    });
+    withEditor(false, [&](auto &doc, auto &ctrl, auto &, auto &type, auto &reset) {
+        type("3.14");
+        expect(doc.text == "3.14" && ctrl.page().rawInput.empty(), "bare decimal without surrounding text");
+        type("12:30");
+        expect(doc.text == "3.1412:30", "bare clock time without surrounding text");
+        type("3");
+        reset(); // External client reset makes the last key unavailable as evidence.
+        type(".");
+        expect(doc.text.ends_with("3。"), "reset cannot carry old numeric intent");
+        type("nihao,");
+        expect(doc.text.ends_with("你好，"), "Chinese punctuation remains full width");
+    });
+    withEditor(true, [&](auto &doc, auto &ctrl, auto &send, auto &type, auto &reset) {
+        type("www.uncommitted.net");
+        reset();
+        expect(doc.text.empty() && ctrl.page().rawInput.empty(), "external reset drops pending literal");
+        type("ni");
+        ctrl.setPageBoundaries({{0, 1}, {1, ctrl.page().items.size()}});
+        send(fcitx::Key(FcitxKey_equal));
+        expect(ctrl.currentPageIndex() == 1 && doc.text.empty(), "Chinese equal key still paginates");
+        send(fcitx::Key(FcitxKey_Escape));
+        type("nihao1");
+        expect(doc.text == "你好", "Chinese numeric candidate selection still works");
+    });
+
+    withEditor(true, [&](auto &doc, auto &ctrl, auto &, auto &type, auto &) {
+        fcitx5::ControllerOptions options;
+        options.smartPunctuation = false;
+        ctrl.setOptions(options);
+        type("www.");
+        expect(!ctrl.auxiliaryInputActive() && !doc.text.empty(), "disabled smart punctuation retains ordinary input");
+    });
+    withEditor(true, [&](auto &doc, auto &ctrl, auto &send, auto &type, auto &) {
+        fcitx5::ControllerOptions options;
+        options.punctuationOverrides = {{':', "："}, {',', "、"}};
+        ctrl.setOptions(options);
+        type("HTTP:");
+        expect(!ctrl.auxiliaryInputActive() && doc.text == "HTTP：", "explicit punctuation override prevents automatic entry");
+        type("www.example.com,");
+        expect(!ctrl.auxiliaryInputActive() && doc.text == "HTTP：www.example.com、",
+               "explicit mapping also terminates the pending automatic token");
+        type("www.example.com");
+        send(fcitx::Key(FcitxKey_space));
+        expect(doc.text.ends_with("www.example.com") && !ctrl.auxiliaryInputActive(),
+               "space selects automatic candidate without inserting extra space");
+        type("www.");
+        for (int i = 0; i < 4; ++i) send(fcitx::Key(FcitxKey_BackSpace));
+        type("nihao1");
+        expect(doc.text.ends_with("www.example.com你好"), "deleting all literal bytes returns to normal Chinese");
+    });
+    check(failures == 0, "structured literal input regressions");
+}
+
 }
 
 int main() {
@@ -662,12 +1213,19 @@ int main() {
         instance.addonManager().registerDefaultLoader(nullptr);
         instance.initialize();
         testPairs(instance);
+        testPairOwnershipAfterReportedExternalEdit(instance);
+        testPairSurvivesUnseenDocumentRegion(instance);
+        testPairSurvivesHostWindowShift(instance);
+        testNestedPairNotificationOwnership(instance);
         testContextCacheHostEdits(instance);
+        testSharedPairContextProjection(instance);
         testSmartPunctuation(instance);
         testApplicationModes(instance);
 #ifdef MODERNIME_HAS_LIBIME_PINYIN
         testUndo(instance);
         testShiftUppercaseLeftRightAndFallbackPairs(instance);
+        testExplicitUppercaseLiteralPunctuation(instance);
+        testStructuredLiteralInput(instance);
 #endif
         testTemporaryEnglish(instance);
         testTemporaryEnglishApplicationShortcuts(instance);

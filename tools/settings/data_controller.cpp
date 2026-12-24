@@ -73,13 +73,16 @@ std::vector<std::size_t> DataController::filterDictionary(
     }
 
     const auto foldedQuery = foldAscii(query);
+    const bool explicitReading = foldedQuery.find('\'') != std::string::npos;
     indices.reserve(std::min<std::size_t>(entries.size(), 1024));
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const auto &entry = entries[i];
         const auto foldedPinyin = foldAscii(entry.pinyin);
         const auto foldedPhrase = foldAscii(entry.phrase);
         if (foldedPinyin.find(foldedQuery) != std::string::npos ||
-            foldedPhrase.find(foldedQuery) != std::string::npos) {
+            foldedPhrase.find(foldedQuery) != std::string::npos ||
+            (explicitReading && !entry.rawPinyin.empty() &&
+             foldAscii(entry.rawPinyin).find(foldedQuery) != std::string::npos)) {
             indices.push_back(i);
         }
     }

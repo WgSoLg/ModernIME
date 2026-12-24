@@ -401,12 +401,19 @@ private:
         if (!config_.beginMaintenance || !config_.endMaintenance || !config_.beginMaintenance())
             return error("maintenance_unavailable", "无法暂停文件重载，恢复尚未开始");
         struct Maintenance final {
-            std::function<void()> &finish;
-            ~Maintenance() { try { finish(); } catch (...) {} }
+            std::function<void(bool)> &finish;
+            bool reloadQuickPhrases = false;
+            ~Maintenance() { try { finish(reloadQuickPhrases); } catch (...) {} }
         } maintenance{config_.endMaintenance};
         const auto preview = found->second.preview;
         previews_.erase(found); // Each confirmation authorizes one attempted restore.
-        return data.restore(path, selected, preview, &message) ? success() : error("bundle_restore_failed", message);
+        if (!data.restore(path, selected, preview, &message)) return error("bundle_restore_failed", message);
+        maintenance.reloadQuickPhrases = selected.quickPhrases &&
+            std::any_of(preview.differences.begin(), preview.differences.end(), [](const auto &difference) {
+                return difference.component == core::UserDataComponent::QuickPhrases &&
+                       difference.included && difference.present;
+            });
+        return success();
     }
     std::string diagnostics(const std::vector<std::string> &args) const {
         if (args.size() > 1) invalid();

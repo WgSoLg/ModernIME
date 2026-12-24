@@ -7,6 +7,7 @@
 #include <fstream>
 #include <atomic>
 #include <iostream>
+#include <iterator>
 #include <thread>
 #include <vector>
 #include <unistd.h>
@@ -29,7 +30,7 @@ int main() {
     auto writer = std::make_shared<modernime::core::LearningWriter>(cleanup.path / "learning.sqlite3");
     require(writer->enqueueSelection("你好", "nihao", {}, {}, 1000), "seed selection");
     const auto mainThread = std::this_thread::get_id();
-    std::atomic<unsigned> maintenanceStarts{0}, maintenanceEnds{0};
+    std::atomic<unsigned> maintenanceStarts{0}, maintenanceEnds{0}, quickPhraseReloads{0};
     std::atomic<bool> workerMaintenance{false};
     BackendService::Config config;
     config.packRoot = cleanup.path / "packs";
@@ -42,7 +43,10 @@ int main() {
     config.compatibility = std::make_shared<modernime::core::InputCompatibilityTracker>();
     config.getWriter = [writer] { return writer; };
     config.beginMaintenance = [&] { ++maintenanceStarts; workerMaintenance = std::this_thread::get_id() != mainThread; return true; };
-    config.endMaintenance = [&] { ++maintenanceEnds; };
+    config.endMaintenance = [&](bool reloadQuickPhrases) {
+        if (reloadQuickPhrases) ++quickPhraseReloads;
+        ++maintenanceEnds;
+    };
     BackendService service(config);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (!service.ready() && service.startupError().empty() && std::chrono::steady_clock::now() < deadline)
@@ -105,6 +109,7 @@ int main() {
         require(invoke("learning.forget", {"屏蔽陈旧词", "pingbichenjiu"}).find("\"ok\":true") != std::string::npos, "clean suppressed");
     }
     require(invoke("bundle.restore", {(cleanup.path / "backup").string(), "missing-token", "learning"}).find("\"ok\":false") != std::string::npos, "unpreviewed restore rejected");
+    std::ofstream(config.paths.quickPhrases) << "yx\t\"  Original phrase  \"\n";
     require(invoke("bundle.export", {(cleanup.path / "backup").string()}).find("\"ok\":true") != std::string::npos, "bundle export");
     const auto preview = invoke("bundle.preview", {(cleanup.path / "backup").string()});
     require(preview.find("\"token\":") != std::string::npos, "preview token");
@@ -118,10 +123,50 @@ int main() {
             "restore requires explicit nonempty selection");
     require(invoke("bundle.restore", {(cleanup.path / "backup").string(), token, "learning"}).find("\"ok\":true") != std::string::npos,
             "confirmed selected restore");
-    require(maintenanceStarts == 1 && maintenanceEnds == 1 && workerMaintenance,
+    require(maintenanceStarts == 1 && maintenanceEnds == 1 && workerMaintenance && quickPhraseReloads == 0,
             "restore maintenance fence runs on service worker and is released");
     require(invoke("bundle.restore", {(cleanup.path / "backup").string(), token, "learning"}).find("invalid_preview") != std::string::npos,
             "restore token is consumed");
+    // Restoring another component must not reload the native QuickPhrase
+    // cache. A failed confirmation and an absent source also just release
+    // maintenance. Only successfully restoring a present, selected phrase
+    // component asks the input thread to refresh its native addon.
+    const auto previewToken = [&](const std::filesystem::path &directory) {
+        const auto reply = invoke("bundle.preview", {directory.string()});
+        const auto start = reply.find("\"token\":\"");
+        require(start != std::string::npos, "quick phrase preview token");
+        const auto offset = start + std::string("\"token\":\"").size();
+        return reply.substr(offset, reply.find('"', offset) - offset);
+    };
+    const auto readPhrase = [&] {
+        std::ifstream input(config.paths.quickPhrases);
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    };
+    const auto bundleBackup = cleanup.path / "backup";
+    std::ofstream(config.paths.quickPhrases) << "yx\tChanged\n";
+    const auto staleToken = previewToken(bundleBackup);
+    std::ofstream(config.paths.quickPhrases) << "yx\tLater\n";
+    require(invoke("bundle.restore", {bundleBackup.string(), staleToken, "quick-phrases"}).find("bundle_restore_failed") != std::string::npos,
+            "post-preview external phrase change rejected");
+    require(maintenanceStarts == 2 && maintenanceEnds == 2 && quickPhraseReloads == 0 &&
+            readPhrase() == "yx\tLater\n", "failed restore leaves current phrase and does not reload");
+    const auto phraseToken = previewToken(bundleBackup);
+    require(invoke("bundle.restore", {bundleBackup.string(), phraseToken, "quick-phrases"}).find("\"ok\":true") != std::string::npos,
+            "present selected phrase restore");
+    require(maintenanceStarts == 3 && maintenanceEnds == 3 && quickPhraseReloads == 1 &&
+            readPhrase() == "yx\t\"  Original phrase  \"\n", "successful selected phrase restore requests native reload");
+    require(invoke("bundle.restore", {bundleBackup.string(), phraseToken, "quick-phrases"}).find("invalid_preview") != std::string::npos &&
+            maintenanceStarts == 3 && maintenanceEnds == 3 && quickPhraseReloads == 1,
+            "consumed phrase preview cannot request duplicate reload");
+    std::filesystem::remove(config.paths.quickPhrases);
+    const auto missingBackup = cleanup.path / "missing-phrase-backup";
+    require(invoke("bundle.export", {missingBackup.string(), "quick-phrases"}).find("\"ok\":true") != std::string::npos,
+            "absent phrase export");
+    std::ofstream(config.paths.quickPhrases) << "yx\tCurrent\n";
+    const auto missingToken = previewToken(missingBackup);
+    require(invoke("bundle.restore", {missingBackup.string(), missingToken, "quick-phrases"}).find("\"ok\":true") != std::string::npos &&
+            maintenanceStarts == 4 && maintenanceEnds == 4 && quickPhraseReloads == 1 &&
+            readPhrase() == "yx\tCurrent\n", "missing source never alters or reloads current phrase");
     const auto source = cleanup.path / "pack-source";
     std::filesystem::create_directory(source);
     std::ofstream(source / "manifest.ini") << "id=service-test\nname=测试词库\nsource=合成夹具\nlicense=CC0-1.0\nversion=1\nentry_count=1\n";

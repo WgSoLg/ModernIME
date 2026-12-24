@@ -55,6 +55,9 @@ public:
     std::optional<FormedPhrase> recordFinalSelection(
         std::string_view text, std::string_view fullPinyin,
         std::string_view rawInput, std::size_t consumedBytes);
+    // Undo only the latest matching consumed segment; retain earlier commits.
+    void undoPartialSelection(std::string_view text, std::string_view fullPinyin,
+                              std::string_view rawInput, std::size_t consumedBytes);
     void cancelComposition();
 
     // Inter-composition (跨组合重复提交):

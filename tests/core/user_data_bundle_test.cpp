@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iostream>
 #include <sqlite3.h>
+#include <utility>
 #include <unistd.h>
 
 using namespace modernime::core;
@@ -82,6 +83,48 @@ void roundTrip(const char *backend) {
     require(bundle.preview(directory).has_value(), "restored package stays readable");
 }
 
+// Fcitx's native reader trims syntax whitespace outside the encoded value.
+// A backup should preserve every original byte, including literal quoted
+// spaces and escapes, while accepting the same valid native file.
+void nativeQuickPhraseWhitespaceRoundTrip() {
+    Fixture f;
+    const auto original = std::string("yx\t\"  地址  A栋 \\\\ 2楼 \\\"前台\\\"  \" \t\n") +
+        "hf\tMiXeD=Text with  spaces  \t\n";
+    write(f.paths.quickPhrases, original);
+    UserDataSelection selected{false,false,true,false,false,false};
+    UserDataBundle bundle(f.paths);
+    std::string error;
+    const auto directory = f.root/"native-backup";
+    const bool exported = bundle.exportTo(directory, selected, &error);
+    require(exported, "native syntax whitespace export: " + error);
+    require(read(directory/"quick-phrases.mb") == original, "native raw bytes preserved in backup");
+    write(f.paths.quickPhrases, "yx\t\"changed\" \t\n");
+    write(f.paths.userDictionary, "hou\t后\t2\n");
+    auto preview = bundle.preview(directory, &error);
+    require(preview.has_value(), "native syntax whitespace preview: " + error);
+    require(preview->differences[2].changed && preview->differences[2].bundleEntries == 2,
+            "native quick phrase differences");
+    const bool restored = bundle.restore(directory, selected, *preview, &error);
+    require(restored, "native syntax whitespace restore: " + error);
+    require(read(f.paths.quickPhrases) == original, "native raw bytes preserved after restore");
+    require(read(f.paths.userDictionary) == "hou\t后\t2\n", "unselected dictionary preserved");
+
+    // Removing syntax padding must not accept malformed quoting, controls
+    // inside the quoted text, or unsupported escape sequences.
+    std::size_t invalidIndex = 0;
+    for (const auto &[invalid, reason] :
+         {std::pair{"yx\t\"unclosed \t\n", "快捷短语引号不完整"},
+          std::pair{"yx\t\"inside\tcontrol\" \t\n", "快捷短语正文含控制字符"},
+          std::pair{"yx\t\"bad\\qescape\" \t\n", "快捷短语转义格式无效"}}) {
+        const auto invalidDirectory = f.root/("invalid-" + std::to_string(invalidIndex++));
+        write(f.paths.quickPhrases, invalid);
+        require(!bundle.exportTo(invalidDirectory, selected, &error) && error == reason,
+                "invalid native phrase rejected for its syntax");
+        require(read(f.paths.quickPhrases) == invalid && !std::filesystem::exists(invalidDirectory),
+                "invalid phrase unchanged and no backup directory created");
+    }
+}
+
 // Catches overwriting post-preview changes, trusting corrupt content and
 // following a redirected payload or destination path.
 void rejectsChangedAndUnsafeData() {
@@ -147,6 +190,7 @@ void learningFailureRollsBackFiles() {
 }
 int main() {
     roundTrip("learning.sqlite3"); roundTrip("learning.lmdb");
+    nativeQuickPhraseWhitespaceRoundTrip();
     rejectsChangedAndUnsafeData(); clipboardRequiresExplicitSelection();
     learningFailureRollsBackFiles();
     std::cout << "user data bundle tests passed\n";

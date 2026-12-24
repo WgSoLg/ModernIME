@@ -12,6 +12,7 @@ enum class TypoEditKind {
     Omission,
     Transposition,
     AdjacentKey,
+    ExtraKey,
 };
 
 struct TypoSegment final {

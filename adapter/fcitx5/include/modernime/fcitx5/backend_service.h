@@ -13,6 +13,8 @@ namespace modernime::fcitx5 {
 // One private EventLoop/DBus connection owns all management work. Callbacks must
 // remain valid until destruction; getWriter is thread safe. Maintenance begin
 // acknowledges the main-loop reload fence; end schedules its release/refresh.
+// The end flag is true only when a present, explicitly selected QuickPhrase
+// component was successfully restored and its native cache needs refreshing.
 class BackendService final {
 public:
     struct Config final {
@@ -22,7 +24,7 @@ public:
         std::function<std::shared_ptr<core::LearningWriter>()> getWriter;
         std::shared_ptr<core::InputCompatibilityTracker> compatibility;
         std::function<bool()> beginMaintenance;
-        std::function<void()> endMaintenance;
+        std::function<void(bool reloadQuickPhrases)> endMaintenance;
     };
     explicit BackendService(Config config);
     ~BackendService();

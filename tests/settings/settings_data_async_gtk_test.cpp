@@ -9,6 +9,7 @@
 #include <gtk/gtk.h>
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -296,6 +297,137 @@ void testDictionaryFirstSaveCreatesMissingDataDirectory(const std::filesystem::p
     page.reset();
     gtk_widget_destroy(window);
     std::cout << "[Test] testDictionaryFirstSaveCreatesMissingDataDirectory PASSED!" << std::endl;
+}
+
+void testDictionaryEditsPreserveExplicitReadings(const std::filesystem::path &tempDir) {
+    std::cout << "[Test] Running testDictionaryEditsPreserveExplicitReadings..." << std::endl;
+    const auto path = tempDir / "dictionary-explicit-readings.txt";
+    modernime::pinyin::UserDictionary initial;
+    assert(initial.upsert("chan'gan", "产感", 0));
+    assert(initial.upsert("chang'an", "长安", 0));
+    assert(initial.upsert("chong'xing'qiao", "重行桥", 0));
+    assert(initial.upsert("zhong'hang'qiao", "重行桥", 0));
+    assert(initial.upsert("nihao", "你好", 1));
+    assert(initial.saveText(path));
+
+    std::string notification;
+    auto page = std::make_unique<modernime::settings::DictionaryPage>(path,
+        [&](std::string message) { notification = std::move(message); });
+    auto *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_container_add(GTK_CONTAINER(window), page->widget());
+    gtk_widget_show_all(window);
+    auto *add = findTarget(page->widget(), "dictionary-add");
+    auto *edit = findTarget(page->widget(), "dictionary-edit");
+    auto *remove = findTarget(page->widget(), "dictionary-delete");
+    auto *view = GTK_TREE_VIEW(findTarget(page->widget(), "dictionary-list"));
+    auto *search = GTK_ENTRY(findTarget(page->widget(), "dictionary-search"));
+    assert(add && edit && remove && view && search);
+    const auto rowCount = [&] { return gtk_tree_model_iter_n_children(gtk_tree_view_get_model(view), nullptr); };
+    pumpEventsUntil([&] { return gtk_widget_get_sensitive(add) && rowCount() == 5; });
+    assert(gtk_widget_get_sensitive(add) && rowCount() == 5);
+
+    auto assertReading = [&](std::string_view phrase, std::string_view canonical,
+                             std::string_view raw, float weight = 0) {
+        const auto saved = modernime::pinyin::UserDictionary::loadText(path);
+        const auto it = std::find_if(saved.entries().begin(), saved.entries().end(),
+            [&](const auto &entry) { return entry.phrase == phrase && entry.pinyin == canonical; });
+        assert(it != saved.entries().end() && it->rawPinyin == raw && it->weight == weight);
+    };
+    auto assertPersistentReadings = [&] {
+        assertReading("产感", "changan", "chan'gan");
+        assertReading("长安", "changan", "chang'an");
+        assertReading("你好", "nihao", "", 1);
+    };
+    auto waitSaved = [&](std::string_view message, int count) {
+        pumpEventsUntil([&] { return notification.find(message) != std::string::npos &&
+                                     gtk_widget_get_sensitive(add) && rowCount() == count; });
+        assert(notification.find(message) != std::string::npos && rowCount() == count);
+        notification.clear();
+    };
+
+    // Saving an unrelated new phrase must not silently strip existing separators.
+    inEntryDialog(add, [](GtkDialog *dialog, GtkEntry *phrase, GtkEntry *pinyin) {
+        gtk_entry_set_text(phrase, "端口校验");
+        gtk_entry_set_text(pinyin, "duan'kou'jiao'yan");
+        gtk_dialog_response(dialog, GTK_RESPONSE_ACCEPT);
+    });
+    waitSaved("已保存", 6);
+    assertPersistentReadings();
+    assertReading("端口校验", "duankoujiaoyan", "duan'kou'jiao'yan");
+    assertReading("重行桥", "chongxingqiao", "chong'xing'qiao");
+    assertReading("重行桥", "zhonghangqiao", "zhong'hang'qiao");
+
+    // The normalized search still finds both same-letter keys.
+    gtk_entry_set_text(search, "changan");
+    pumpEventsUntil([&] { return rowCount() == 2; });
+    assert(rowCount() == 2);
+    gtk_entry_set_text(search, "");
+    pumpEventsUntil([&] { return rowCount() == 6; });
+    assert(rowCount() == 6);
+
+    // Reopen the editing dialog and check the saved input key, not merely the canonical key.
+    auto selectReading = [&](const char *reading) {
+        gtk_entry_set_text(search, reading);
+        pumpEventsUntil([&] { return rowCount() == 1; });
+        assert(rowCount() == 1);
+        auto *model = gtk_tree_view_get_model(view);
+        GtkTreeIter row;
+        assert(gtk_tree_model_get_iter_first(model, &row));
+        gchar *shown = nullptr;
+        gtk_tree_model_get(model, &row, 0, &shown, -1);
+        assert(shown && std::string_view(shown) == reading);
+        g_free(shown);
+        auto *first = gtk_tree_path_new_first();
+        gtk_tree_selection_select_path(gtk_tree_view_get_selection(view), first);
+        gtk_tree_path_free(first);
+        assert(gtk_widget_get_sensitive(edit));
+    };
+    selectReading("chan'gan");
+    const auto beforeCancel = modernime::pinyin::UserDictionary::loadSnapshot(path).contentHash;
+    inEntryDialog(edit, [](GtkDialog *dialog, GtkEntry *phrase, GtkEntry *pinyin) {
+        assert(std::string_view(gtk_entry_get_text(phrase)) == "产感");
+        assert(std::string_view(gtk_entry_get_text(pinyin)) == "chan'gan");
+        gtk_dialog_response(dialog, GTK_RESPONSE_CANCEL);
+    });
+    assert(modernime::pinyin::UserDictionary::loadSnapshot(path).contentHash == beforeCancel);
+    gtk_entry_set_text(search, "");
+    pumpEventsUntil([&] { return rowCount() == 6; });
+    assert(rowCount() == 6);
+
+    // Personal saved readings must be suggested with their actual syllable boundaries.
+    inEntryDialog(add, [](GtkDialog *dialog, GtkEntry *phrase, GtkEntry *pinyin) {
+        gtk_entry_set_text(phrase, "产感");
+        assert(std::string_view(gtk_entry_get_text(pinyin)) == "chan'gan");
+        gtk_dialog_response(dialog, GTK_RESPONSE_CANCEL);
+    });
+    assert(modernime::pinyin::UserDictionary::loadSnapshot(path).contentHash == beforeCancel);
+
+    // Explicit changes remain possible, affecting only the chosen pronunciation.
+    selectReading("chong'xing'qiao");
+    inEntryDialog(edit, [](GtkDialog *dialog, GtkEntry *phrase, GtkEntry *pinyin) {
+        assert(std::string_view(gtk_entry_get_text(phrase)) == "重行桥");
+        assert(std::string_view(gtk_entry_get_text(pinyin)) == "chong'xing'qiao");
+        gtk_entry_set_text(pinyin, "chong'hang'qiao");
+        gtk_dialog_response(dialog, GTK_RESPONSE_ACCEPT);
+    });
+    gtk_entry_set_text(search, "");
+    waitSaved("已保存", 6);
+    assertPersistentReadings();
+    assertReading("重行桥", "chonghangqiao", "chong'hang'qiao");
+    assertReading("重行桥", "zhonghangqiao", "zhong'hang'qiao");
+    assert(!modernime::pinyin::UserDictionary::loadText(path).contains("chongxingqiao", "重行桥"));
+
+    // Deleting one explicit reading must preserve the other entry and unrelated raw keys.
+    selectReading("chong'hang'qiao");
+    clickWithConfirmation(remove);
+    gtk_entry_set_text(search, "");
+    waitSaved("已删除", 5);
+    assertPersistentReadings();
+    assertReading("重行桥", "zhonghangqiao", "zhong'hang'qiao");
+    assert(!modernime::pinyin::UserDictionary::loadText(path).contains("chonghangqiao", "重行桥"));
+    page.reset();
+    gtk_widget_destroy(window);
+    std::cout << "[Test] testDictionaryEditsPreserveExplicitReadings PASSED!" << std::endl;
 }
 
 void testDictionaryFirstSaveReadOnlyRetainsDraft(const std::filesystem::path &tempDir) {
@@ -1126,7 +1258,7 @@ void testContinuousSearch(const std::filesystem::path &tempDir) {
 
         const auto &expected = allEntries[expectedIndices[i]];
         assert(sourceIndex == expectedIndices[i]);
-        assert(expected.pinyin == py);
+        assert((expected.rawPinyin.empty() ? expected.pinyin : expected.rawPinyin) == py);
         assert(expected.phrase == ph);
 
         g_free(py);
@@ -1617,6 +1749,7 @@ int main(int argc, char **argv) {
 
     try {
         testDictionaryFirstSaveCreatesMissingDataDirectory(tempDir);
+        testDictionaryEditsPreserveExplicitReadings(tempDir);
         testDictionaryFirstSaveReadOnlyRetainsDraft(tempDir);
         testDictionaryDialogKeepsOpeningBaseline(tempDir);
         testDictionaryFailedSaveRetainsEntryDraft(tempDir);

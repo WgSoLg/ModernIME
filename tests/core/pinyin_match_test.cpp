@@ -355,6 +355,92 @@ int main() {
         assertTrue(hasPath(junchengPaths, "jin'cheng", "jun'cheng"),
                    "juncheng lattice generates adjacent-key jin'cheng with raw preedit jun'cheng");
 
+        // Extra-key correction only consumes one whole malformed syllable.
+        using modernime::core::TypoEditKind;
+        for (const auto &[raw, decoded, preedit] : {
+                 std::array<std::string_view, 3>{"chhangshiti", "chang'shi'ti", "chhang'shi'ti"},
+                 std::array<std::string_view, 3>{"shanggshan", "shang'shan", "shangg'shan"},
+                 std::array<std::string_view, 3>{"paobbuxunlian", "pao'bu'xun'lian", "pao'bbu'xun'lian"},
+                 std::array<std::string_view, 3>{"chjuliqi", "chu'li'qi", "chju'li'qi"},
+                 std::array<std::string_view, 3>{"shixcian", "shi'xian", "shi'xcian"},
+                 std::array<std::string_view, 3>{"qianjkin", "qian'jin", "qian'jkin"},
+                 std::array<std::string_view, 3>{"yuyinshibbie", "yu'yin'shi'bie", "yu'yin'shi'bbie"},
+                 std::array<std::string_view, 3>{"xiannshiqi", "xian'shi'qi", "xiann'shi'qi"},
+                 std::array<std::string_view, 3>{"chhang'shi", "chang'shi", "chhang'shi"},
+             }) {
+            auto paths = PinyinMatchPolicy::generateTypoPaths(raw, 4);
+            auto found = std::find_if(paths.begin(), paths.end(), [&](const auto &path) {
+                return path.primaryEdit == TypoEditKind::ExtraKey && path.decodedInput == decoded;
+            });
+            assertTrue(found != paths.end() && found->editCount == 1 && found->allSyllablesComplete &&
+                           found->rawPreedit == preedit && found->segments.front().rawStart == 0 &&
+                           found->segments.back().rawEnd == raw.size(),
+                       "extra-key path preserves one edit and every original input byte");
+            assertTrue(std::count_if(found->segments.begin(), found->segments.end(), [](const auto &seg) {
+                return seg.editKind == TypoEditKind::ExtraKey &&
+                       seg.rawEnd - seg.rawStart == seg.syllable.size() + 1;
+            }) == 1, "extra-key correction removes exactly one inserted key from exactly one syllable");
+        }
+        for (const auto raw : {"zhongg", "chengg", "good", "book", "apple", "hngx", "wsm",
+                               "nh", "xi'an", "daan", "nihao", "qianjin", "zidong", "ch'hangshi"}) {
+            const auto paths = PinyinMatchPolicy::generateTypoPaths(raw, 4);
+            assertTrue(std::none_of(paths.begin(), paths.end(), [](const auto &path) {
+                return path.primaryEdit == TypoEditKind::ExtraKey;
+            }), "no extra-key correction for valid spelling, unfinished prefix, English, initials or crossing separator");
+        }
+
+        // A single, verified invalid-syllable correction must remain available
+        // while the user extends a composition past the old 32-byte boundary.
+        const auto hasCanonicalPath = [](std::string_view raw,
+                                         std::string_view intended) {
+            const auto paths = PinyinMatchPolicy::generateTypoPaths(raw, 4);
+            for (const auto &path : paths) {
+                if (path.editCount == 1 &&
+                    PinyinMatchPolicy::canonical(path.decodedInput) == intended) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const std::string cleanPrefix = "zhengliwanchenghoujianchawenjian";
+        const std::string typoPrefix = "zhwngliwanchenghoujianchawenjian";
+        assertTrue(typoPrefix.size() == 32 &&
+                       hasCanonicalPath(typoPrefix, cleanPrefix),
+                   "32-byte existing single-edit path stays supported");
+        assertTrue(hasCanonicalPath(typoPrefix + "m", cleanPrefix + "m"),
+                   "33-byte continuation retains single-edit path");
+        assertTrue(hasCanonicalPath(typoPrefix + "mulu", cleanPrefix + "mulu"),
+                   "36-byte full continuation retains single-edit path");
+        assertTrue(hasCanonicalPath("doannaogengxinhouchongxinqidongwangluofuwu",
+                                    "diannaogengxinhouchongxinqidongwangluofuwu"),
+                   "independent 42-byte sentence retains single-edit correction");
+        assertTrue(hasCanonicalPath("bsnjiayiqianjidejianchabingxianglimiandeshiwu",
+                                    "banjiayiqianjidejianchabingxianglimiandeshiwu"),
+                   "independent 45-byte sentence retains single-edit correction");
+        assertTrue(PinyinMatchPolicy::generateTypoPaths(cleanPrefix + "mulu").empty(),
+                   "extended valid full pinyin must not enter the typo lattice");
+        assertTrue(PinyinMatchPolicy::generateTypoPaths(cleanPrefix + "m").empty(),
+                   "extended valid prefix must not enter the typo lattice");
+        assertTrue(PinyinMatchPolicy::generateTypoPaths(typoPrefix + "js").empty(),
+                   "extended single-edit path must not treat interior initials as full syllables");
+        assertTrue(PinyinMatchPolicy::generateTypoPaths("zhwnglicxsljksxjkljskljskljksljkslj").empty(),
+                   "extended correction must not activate arbitrary long initial strings");
+
+        assertTrue(PinyinMatchPolicy::generateTypoPaths(typoPrefix + std::string(17, 'a')).empty(),
+                   "bounded single-edit lattice rejects 49-byte input");
+        // Other corrections respecting the separator may be legitimate;
+        // the specific cross-boundary canonical reading must never appear.
+        const std::string separated = "zh'wngliwanchenghoujianchawenjianmulu";
+        assertTrue(!hasCanonicalPath(separated, cleanPrefix + "mulu"),
+                   "extended typo lattice must not correct across explicit separator");
+        for (const auto &path : PinyinMatchPolicy::generateTypoPaths(separated)) {
+            for (const auto &segment : path.segments) {
+                assertTrue(!(segment.rawStart < 2 && segment.rawEnd > 2),
+                           "extended typo segment preserves explicit separator boundary");
+            }
+        }
+
+
         // Manual '\'' protection: typo edges must never merge across explicit separators
         assertTrue(PinyinMatchPolicy::generateTypoPaths("x'anch").empty(),
                    "manual separator x'anch blocks cross-boundary omission merge");
@@ -383,7 +469,7 @@ int main() {
         assertTrue(PinyinMatchPolicy::generateTypoPaths("good").empty(),
                    "English word good produces no typo paths");
         assertTrue(PinyinMatchPolicy::generateTypoPaths(std::string(40, 'a')).empty(),
-                   "overlong input is bounded and skipped");
+                   "long valid vowel-only input is excluded from typo search");
         assertTrue(PinyinMatchPolicy::matchTypoLatticeSyllable("xanch", "xian") == 3,
                    "lattice matcher aligns xan to xian");
         assertTrue(PinyinMatchPolicy::matchTypoLatticeSyllable("jnch", "jin") == 2,
@@ -417,6 +503,31 @@ int main() {
         const auto dngxiPaths = PinyinMatchPolicy::generateTypoPaths("dngxi", 4);
         assertTrue(hasPath(dngxiPaths, "dong'xi", "dng'xi"),
                    "dngxi includes dong'xi within 4-path budget");
+
+        // A repeated boundary key can be lost without an interior syllable typo.
+        assertTrue(hasPath(PinyinMatchPolicy::generateTypoPaths("dianao"), "dian'nao", "dian'ao"),
+                   "dianao has a bounded boundary omission path");
+        assertTrue(hasPath(PinyinMatchPolicy::generateTypoPaths("wenuan"), "wen'nuan", "wen'uan"),
+                   "wenuan has a bounded boundary omission path");
+        assertTrue(hasPath(PinyinMatchPolicy::generateTypoPaths("aniu"), "an'niu", "an'iu"),
+                   "aniu can restore the repeated n key");
+        assertTrue(hasPath(PinyinMatchPolicy::generateTypoPaths("gonguan"), "gong'guan", "gong'uan"),
+                   "gonguan can restore the repeated g key");
+        const auto ambiguousBoundary = PinyinMatchPolicy::generateTypoPaths("jinian");
+        const auto ambiguous = std::find_if(ambiguousBoundary.begin(), ambiguousBoundary.end(),
+            [](const auto &path) { return path.decodedInput == "jin'nian"; });
+        assertTrue(ambiguous != ambiguousBoundary.end() && ambiguous->usesValidSyllableOmission,
+                   "ambiguous legal spelling carries the native lexical protection flag");
+        const auto boundaryPaths = PinyinMatchPolicy::generateTypoPaths("dianao");
+        const auto boundary = std::find_if(boundaryPaths.begin(), boundaryPaths.end(), [](const auto &path) {
+            return path.decodedInput == "dian'nao";
+        });
+        assertTrue(boundary != boundaryPaths.end() && boundary->segments.size() == 2 &&
+                   boundary->segments[0].rawStart == 0 && boundary->segments[0].rawEnd == 4 &&
+                   boundary->segments[1].rawStart == 4 && boundary->segments[1].rawEnd == 6,
+                   "boundary omission consumes disjoint original spans [0,4), [4,6)");
+        assertTrue(!hasPath(PinyinMatchPolicy::generateTypoPaths("dian'ao"), "dian'nao", "dian'ao"),
+                   "explicit boundary cannot be crossed for repeated key recovery");
 
         // Regression guards for valid-syllable preservation & typo/fuzzy prioritization
         assertTrue(PinyinMatchPolicy::normalizeTypoInput("daan") == "daan",
