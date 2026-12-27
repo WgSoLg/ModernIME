@@ -431,6 +431,57 @@ int main(int argc, char **argv) {
     assert(!scriptUpgradeRes.success);
     assert(scriptUpgradeRes.message.find("modernime-migrate-channel") != std::string::npos);
 
+    // Exact package-manager absence results from actual C-locale tools.
+    // Do not hide missing databases, GPG/corruption or other diagnostics
+    // just because the final line also says the queried package was absent.
+    const auto checkLocalProbe = [&](std::string_view manager, int exitStatus,
+                                     std::string_view output, std::string_view error,
+                                     bool expectedPending,
+                                     const std::filesystem::path &channelFile) {
+        const auto dir = tempRoot / ("probe-" + std::string(manager));
+        std::filesystem::create_directories(dir);
+        writeExecutable(dir / manager,
+            "#!/bin/sh\n"
+            "[ \"$LC_ALL\" = C ] && [ \"$LANG\" = C ] || exit 99\n"
+            "/bin/cat <<'STDOUT'\n" + std::string(output) + "\nSTDOUT\n"
+            "/bin/cat >&2 <<'STDERR'\n" + std::string(error) + "\nSTDERR\n"
+            "exit " + std::to_string(exitStatus) + "\n");
+        const Environment env{
+            {"PATH", dir.string()},
+            {"MODERNIME_CURRENT_VERSION", "0.1.8"},
+            {"MODERNIME_INSTALL_CHANNEL_FILE", channelFile.string()},
+            {"MODERNIME_PACKAGE_MANAGER_LOCK_FILE", mockLockPath.string()},
+            {"LC_ALL", "zh_CN.UTF-8"},
+            {"LANG", "zh_CN.UTF-8"},
+        };
+        const auto result = UpdateController::checkForUpdates(env);
+        if (result.checked == expectedPending || result.offlineOrUnreachable == expectedPending) {
+            std::cerr << "probe " << manager << " rc=" << exitStatus << " err=" << error
+                      << " pending=" << !result.checked << " expected=" << expectedPending << '\n';
+        }
+        assert(result.checked == !expectedPending);
+        assert(result.offlineOrUnreachable == !expectedPending);
+        assert(!result.updateAvailable);
+        if (expectedPending) assert(result.candidateVersion.empty());
+    };
+    checkLocalProbe("apt-cache", 0, "", "", true, scriptChannelFile);
+    checkLocalProbe("dnf", 1, "", "Error: No matching Packages to list", true, scriptChannelFile);
+    checkLocalProbe("dnf", 1, "", "No matching packages to list", true, scriptChannelFile);
+    checkLocalProbe("pacman", 1, "", "error: package 'modernime' was not found", true, scriptChannelFile);
+    checkLocalProbe("dnf", 1, "", "Error: Cache-only enabled but no cache for 'OS'", false, scriptChannelFile);
+    checkLocalProbe("dnf", 1, "", "Cache-only enabled but no cache for repository \"updates\"", false, scriptChannelFile);
+    checkLocalProbe("pacman", 1, "",
+        "warning: database file for 'core' does not exist (use '-Sy' to download)\n"
+        "error: package 'modernime' was not found", false, scriptChannelFile);
+    checkLocalProbe("pacman", 1, "", "error: database 'fixture' is not valid (invalid or corrupted database (PGP signature))", false, scriptChannelFile);
+    checkLocalProbe("pacman", 2, "", "error: package 'modernime' was not found", false, scriptChannelFile);
+    checkLocalProbe("dnf", 1, "metadata read failed", "No matching packages to list", false, scriptChannelFile);
+    checkLocalProbe("apt-cache", 0, "", "W: Unable to read /var/lib/apt/lists", false, scriptChannelFile);
+    // A native package channel still requires a real available repository.
+    checkLocalProbe("dnf", 1, "", "Error: No matching Packages to list", false, rpmChannelFile);
+    checkLocalProbe("pacman", 1, "", "error: package 'modernime' was not found", false, pacmanChannelFile);
+    checkLocalProbe("apt-cache", 0, "", "", false, debChannelFile);
+
     // 5a. Offline / unreachable repository (Candidate: (none)) distinguishes from software corruption
     writeExecutable(
         offlineBinDir / "apt-cache",

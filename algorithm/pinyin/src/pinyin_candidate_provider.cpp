@@ -851,7 +851,9 @@ public:
         if (!context->type(input)) {
             return false;
         }
-        refresh();
+        // Only a successful adjacent lowercase keystroke may retain the
+        // native left-window witness from the same active composition.
+        refresh(false, input.size() == 1 && input.front() >= 'a' && input.front() <= 'z');
         return true;
     }
 
@@ -891,6 +893,7 @@ public:
     }
 
     void onCommitEvent(const core::CommitEvent &event) {
+        fragmentLeftWindowMemo_.clear();
         if (shared_->usesShuangpin() && event.role == core::CommitCandidateRole::Raw) {
             phraseTracker_.cancelComposition();
             phraseTracker_.resetCommitHistory();
@@ -922,6 +925,7 @@ public:
 
     void onCommitUndone(const core::CandidateIdentity &candidate,
                         std::string_view rawInput) {
+        fragmentLeftWindowMemo_.clear();
         if (!learningEnabled_ || candidate.consumedInputBytes == 0 ||
             candidate.consumedInputBytes >= rawInput.size()) return;
         phraseTracker_.undoPartialSelection(candidate.text, candidate.fullPinyin,
@@ -929,6 +933,7 @@ public:
     }
 
     void onNegativeFeedback(std::string_view phrase, std::string_view pinyin) {
+        fragmentLeftWindowMemo_.clear();
         recentChoices_.clear();
         if (auto *learning = learningWriter(); learning != nullptr) {
             learning->enqueueNegativeFeedback(phrase, pinyin);
@@ -996,6 +1001,7 @@ public:
             changed = true;
         }
         if (changed) {
+            fragmentLeftWindowMemo_.clear();
             revokePageAuthorization();
         }
         return changed;
@@ -1427,6 +1433,7 @@ public:
     }
 
     void resetCommitHistory() {
+        fragmentLeftWindowMemo_.clear();
         if (!contextBefore_.empty() || !contextAfter_.empty()) pageAuthorized_ = false;
         recentChoices_.clear();
         phraseTracker_.resetCommitHistory();
@@ -1436,6 +1443,10 @@ public:
     }
 
     void setContext(std::string_view before, std::string_view after) {
+        if (!contextLearningEnabled_ || !learningEnabled_ ||
+            contextBefore_ != before || contextAfter_ != after) {
+            fragmentLeftWindowMemo_.clear();
+        }
         if (!contextLearningEnabled_ || !learningEnabled_) {
             if (!contextBefore_.empty()) pageAuthorized_ = false;
             contextBefore_.clear();
@@ -1450,7 +1461,10 @@ public:
     }
 
     void setLearningEnabled(bool enabled) {
-        if (learningEnabled_ != enabled) pageAuthorized_ = false;
+        if (learningEnabled_ != enabled) {
+            fragmentLeftWindowMemo_.clear();
+            pageAuthorized_ = false;
+        }
         learningEnabled_ = enabled;
         if (!enabled) {
             recentChoices_.clear();
@@ -1467,7 +1481,10 @@ public:
     }
 
     void setContextLearningEnabled(bool enabled) {
-        if (contextLearningEnabled_ != enabled) pageAuthorized_ = false;
+        if (contextLearningEnabled_ != enabled) {
+            fragmentLeftWindowMemo_.clear();
+            pageAuthorized_ = false;
+        }
         contextLearningEnabled_ = enabled;
         if (!enabled) {
             contextBefore_.clear();
@@ -1622,7 +1639,10 @@ private:
         refresh();
     }
 
-    void refresh(bool extend = false) {
+    void refresh(bool extend = false, bool adjacentAppend = false) {
+        // A new composition, selection, replacement, deletion, paging,
+        // settings refresh or other non-append path must start fresh.
+        if (!adjacentAppend) fragmentLeftWindowMemo_.clear();
         if (checkResourceChanges()) {
             extend = false;
             const auto currentInput = context->userInput();
@@ -1903,8 +1923,10 @@ private:
                 item.origins.push_back(core::CandidateSource::Engine);
             }
             item.consumedInputBytes = candidate.consumed_input_bytes.value_or(rawInput.size());
-            const auto candidatePriority = core::PinyinMatchPolicy::priority(
-                rawInput, candidate.full_pinyin);
+            // Native/corrected hypotheses already carry a verified consumption
+            // span. Only infer one for a candidate without decoder evidence.
+            const auto candidatePriority = candidate.consumed_input_bytes
+                ? 0 : core::PinyinMatchPolicy::priority(rawInput, candidate.full_pinyin);
             if (!candidate.consumed_input_bytes && candidatePriority == -1) {
                 const auto candidatePinyin =
                     core::PinyinMatchPolicy::canonical(candidate.full_pinyin);
@@ -2092,6 +2114,31 @@ private:
         compInput.shuangpin = useShuangpin;
         compInput.rawInput = rawInput;
         compInput.segmentedInput = displayedSegmentedInput;
+        if (contextual && !useShuangpin && !nativeOffset && !extend && !hasUppercase &&
+            !isInitialConsonant && !isChineseAbbreviation && !compInput.pinnedCandidate) {
+            compInput.segmentedAlternative = contextual->segmentedAlternative();
+            // If the caller opted out of context, keep the existing ambiguous
+            // first choice: the veto below would have no authorized evidence.
+            if (!fullItems.empty() && learning && contextLearningEnabled_) {
+                compInput.fragmentRepair = contextual->fragmentRepair(
+                    fullItems.front(), contextBefore_, &fragmentLeftWindowMemo_,
+                    diagnostics_ ? &diagnostics_->fragmentLeftWindowReused : nullptr);
+                if (compInput.fragmentRepair || compInput.segmentedAlternative) {
+                    // The source index alone is not proof of an original
+                    // lattice path: check the immutable path's exact identity.
+                    compInput.nativePreferenceEvidence = [&](const core::CandidateItem &item) {
+                        const auto &native = context->candidates();
+                        const auto i = item.sourceIndex;
+                        if (i >= native.size() || item.consumedInputBytes != rawInput.size() ||
+                            native[i].toString() != item.text ||
+                            context->candidateFullPinyin(i) != item.fullPinyin)
+                            return core::NativePreferenceEvidence::None;
+                        return learning->nativePreferenceEvidence(
+                            item.text, item.fullPinyin, contextBefore_, contextAfter_);
+                    };
+                }
+            }
+        }
         compInput.fullCandidates = std::move(fullItems);
         compInput.partialCandidates = std::move(partialPool);
         compInput.prefixEnds = prefixEnds;
@@ -2258,6 +2305,7 @@ private:
     core::PhraseFormationTracker phraseTracker_;
     RecentChoices recentChoices_;
     ContextPrefixCache contextPrefixCache_;
+    FragmentLeftWindowMemo fragmentLeftWindowMemo_;
     std::shared_ptr<libime::PinyinIME> contextIme_;
     std::unique_ptr<libime::PinyinContext> context;
     bool contextLearningEnabled_ = true;

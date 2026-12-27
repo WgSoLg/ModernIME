@@ -11,6 +11,7 @@ struct PinyinDiagnostics final {
     std::uint64_t generation = 0;
     std::int64_t timestampMs = 0;
     std::size_t nativeOffset = 0;
+    bool fragmentLeftWindowReused = false;
     std::string segmentedInput;
     std::vector<core::CandidateScore> scored;
     std::vector<std::size_t> order;

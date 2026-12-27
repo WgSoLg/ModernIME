@@ -1,6 +1,7 @@
 #include "modernime/pinyin/candidate_composition.h"
 
 #include "modernime/core/english_dictionary.h"
+#include "modernime/core/learning_snapshot.h"
 #include "modernime/core/pinyin_match.h"
 #include "modernime/pinyin/candidate_mixer.h"
 #include "modernime/pinyin/candidate_prefixes.h"
@@ -214,6 +215,61 @@ CandidateCompositionResult composeCandidates(const CandidateCompositionInput &in
     }
 
     // Stage 2: Chinese Multi-Granularity Mixing
+    // A witness may move only its exact existing engine identity. Never
+    // replace a deliberate fuzzy interleave, manual/lexical candidate or
+    // confirmed preference; conflicting one-off contextual history can be
+    // resolved only by the existing corroborated fragment witness.
+    const auto promote = [&](const std::optional<core::CandidateIdentity> &witness,
+                             std::size_t slot, MoveReason reason) {
+        if (!witness || fullItems.size() <= slot + 1) return;
+        const auto first = fullItems.begin() + static_cast<std::ptrdiff_t>(slot);
+        const auto match = std::find_if(first, fullItems.end(), [&](const auto &item) {
+            return item.text == witness->text &&
+                   core::candidateIdentity(item, input.rawInput.size()) == *witness;
+        });
+        const auto ordinary = [](const core::CandidateItem &item) {
+            return item.source == core::CandidateSource::Engine && !item.isLexical &&
+                   item.learningBoost == 0.0 && item.recentChoiceBonus == 0.0;
+        };
+        if (match == first || match == fullItems.end()) return;
+        using Evidence = core::NativePreferenceEvidence;
+        const auto history = [&](const core::CandidateItem &item) {
+            if (!input.nativePreferenceEvidence ||
+                item.source != core::CandidateSource::Learned || item.isLexical ||
+                item.learningBoost <= 0.0) return Evidence::None;
+            return input.nativePreferenceEvidence(item);
+        };
+        // No extra lookup on ordinary paths. One eligibility query per
+        // endpoint of an already corroborated existing native reading.
+        bool admissible = std::all_of(first, match + 1, ordinary);
+        if (!admissible) {
+            const auto targetHistory = history(*match);
+            const bool crossedOrdinary = std::all_of(first, match, ordinary);
+            if (reason == MoveReason::CorroboratedFragmentRepair) {
+                // Repeated independent preference can corroborate the native
+                // witness, but never bypass a different established choice.
+                admissible = targetHistory == Evidence::RepeatedIndependent && crossedOrdinary;
+                // Two competing one-off context-specific observations are
+                // equally unconfirmed elsewhere. Neither has a veto by source.
+                if (!admissible && targetHistory == Evidence::SingleUnmatched &&
+                    first->recentChoiceBonus == 0.0 && match->recentChoiceBonus == 0.0 &&
+                    std::all_of(std::next(first), match, ordinary))
+                    admissible = history(*first) == Evidence::SingleUnmatched;
+            } else {
+                // The corroborated secondary interpretation may remain visible
+                // after actual selection without changing the top candidate.
+                admissible = targetHistory != Evidence::None && crossedOrdinary;
+            }
+        }
+        if (admissible) {
+            std::rotate(first, match, match + 1);
+            recordMove(first->source, CompositionStage::ChineseMultiGranularity, slot, reason);
+        }
+    };
+    if (fullItems.size() >= 2 && fullItems[1].text == beforeFuzzyRank1) {
+        promote(input.segmentedAlternative, 1, MoveReason::CorroboratedSegmentedAlternative);
+        promote(input.fragmentRepair, 0, MoveReason::CorroboratedFragmentRepair);
+    }
     const auto *bestFullSentence = fullItems.empty() ? nullptr : &fullItems.front();
     auto mixed = mixCandidateItems(
         fullItems, input.partialCandidates, bestFullSentence,

@@ -158,8 +158,8 @@ void populateCandidateFeatures(core::CandidateScore &candidate,
         const bool partial = candidate.consumed_input_bytes
             ? (*candidate.consumed_input_bytes > 0 &&
                *candidate.consumed_input_bytes < request.input.size())
-            : candidate.decoded_match_priority.value_or(
-                  core::PinyinMatchPolicy::priority(request.input, candidate.full_pinyin)) == -1;
+            : (candidate.decoded_match_priority ? *candidate.decoded_match_priority
+               : core::PinyinMatchPolicy::priority(request.input, candidate.full_pinyin)) == -1;
         candidate.recent_choice_bonus = request.recentChoices->bonus(
             request.input, candidate.text, candidate.full_pinyin, partial);
     }

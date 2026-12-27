@@ -17,6 +17,11 @@ namespace modernime::core {
 // the oldest and least frequently selected.
 inline constexpr std::size_t kMaxLearningEntries = 200000;
 
+// Eligibility for independent native decoding evidence, not a second score.
+enum class NativePreferenceEvidence {
+    None, Positive, SingleUnmatched, RepeatedIndependent
+};
+
 struct LearningEntry final {
     std::string phrase;
     std::string pinyin;
@@ -90,6 +95,12 @@ public:
     // Frequency aggregated across every context variant of (phrase, pinyin).
     bool hasPositiveFrequency(std::string_view phrase,
                               std::string_view pinyin) const;
+    // A read-only eligibility check for corroborated native alternatives.
+    // Retain observed choices, distinguish isolated unlike-context histories
+    // from independent repetition, and never change numerical learning boosts.
+    NativePreferenceEvidence nativePreferenceEvidence(
+        std::string_view phrase, std::string_view pinyin,
+        std::string_view before, std::string_view after) const;
     double boostAt(std::string_view phrase, std::string_view pinyin,
                    std::int64_t nowMs) const;
     std::int64_t lastSelectedMs(std::string_view phrase,

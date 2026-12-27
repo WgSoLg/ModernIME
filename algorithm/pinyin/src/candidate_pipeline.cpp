@@ -309,6 +309,10 @@ CandidatePipelineResult buildCandidatePipeline(
     };
     std::vector<NativeCandidateEntry> nativeEntries;
     nativeEntries.reserve(scoreLimit);
+    // Homophones share the spelling match, not their word/identity/rank.
+    // Own the cache keys because native entry strings are moved during sorting
+    // and may use inline storage. Lifetime is strictly this retrieval batch.
+    std::unordered_map<std::string, int> computedPriorities;
     // The system model can decode an existing trusted abbreviation outside
     // the scoring batch. Retrieve only its real native hypothesis; leave the
     // 128-item ordinary scoring budget, offsets and admission rules intact.
@@ -342,7 +346,11 @@ CandidatePipelineResult buildCandidatePipeline(
             if (!match || match->consumed != entry.consumed) continue;
             entry.match_priority = match->priority;
         } else {
-            entry.match_priority = core::PinyinMatchPolicy::priority(context.userInput(), entry.full_pinyin);
+            const auto [cached, inserted] =
+                computedPriorities.try_emplace(entry.full_pinyin, 0);
+            if (inserted)
+                cached->second = core::PinyinMatchPolicy::priority(context.userInput(), entry.full_pinyin);
+            entry.match_priority = cached->second;
         }
         if (wanted != missingTrusted.end() && entry.consumed == context.userInput().size() &&
             core::PinyinMatchPolicy::trustedShortAbbreviationMatch(

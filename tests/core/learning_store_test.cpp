@@ -488,6 +488,88 @@ void testMatchingContextRaisesCandidate() {
     std::filesystem::remove(path, error);
 }
 
+// Punctuation marks denote a boundary, not a word association. Retain the
+// existing context weight when the actual matched run contains textual evidence.
+void testPunctuationOnlyContextIsNotEvidence() {
+    modernime::core::LearningSnapshot snap;
+    constexpr std::int64_t time = 1'700'000'000'000LL;
+    snap.recordSelection("有几秒的瞬间", "youjimiaodeshunjian", "这是一个计时测试，", "。右侧", time);
+    assertTrue(snap.contextBoost("有几秒的瞬间", "youjimiaodeshunjian",
+                                 "那是一个既荒诞，", "。左侧", time) == 0.0,
+               "matching comma and period alone cannot imply a shared context");
+    assertTrue(snap.contextBoost("有几秒的瞬间", "youjimiaodeshunjian",
+                                 "这是一个计时测试，", "。右侧", time) > 1.0,
+               "exact textual context retains its boost");
+    assertTrue(snap.contextBoost("有几秒的瞬间", "youjimiaodeshunjian",
+                                 "进行计时测试，", "", time) > 0.5,
+               "shifted context still shares actual text");
+    snap.recordSelection("测试", "ceshi", "，；", ",  ", time);
+    assertTrue(snap.contextBoost("测试", "ceshi", "，；", ",  ", time) == 0.0,
+               "even an exact match of separators alone conveys no word association");
+    snap.recordSelection("连接", "lianjie", "USB,", "", time);
+    assertTrue(snap.contextBoost("连接", "lianjie", "使用USB,", "", time) > 0.5,
+               "ASCII technical text retains a contextual association");
+    snap.recordSelection("颜色", "yanse", "同样前缀甲·", "«旧", time);
+    assertTrue(snap.contextBoost("颜色", "yanse", "同样前缀乙·", "«新", time) == 0.0,
+               "a common distant prefix but different immediate word is not evidence");
+    assertTrue(snap.contextBoost("颜色", "yanse", "同样前缀乙。", "", time) == 0.0,
+               "a different separator gives no evidence");
+    assertTrue(snap.contextBoost("颜色", "yanse", "同样前缀乙", "", time) == 0.0,
+               "a missing separator gives no evidence");
+    snap.recordSelection("相片", "xiangpian", "Ω🙂", "", time);
+    assertTrue(snap.contextBoost("相片", "xiangpian", "以前Ω🙂", "", time) > 0.5,
+               "non-Latin letters and semantic emoji remain context content");
+    snap.recordSelection("算式", "suanshi", "=", "", time);
+    assertTrue(snap.contextBoost("算式", "suanshi", "=", "", time) > 0.5,
+               "a mathematical symbol retains its semantic context evidence");
+    assertTrue(snap.boostAt("测试", "ceshi", time) > 0.0,
+               "context evidence gate never deletes or disables global learning");
+}
+
+void testUnconfirmedContextPreferenceEligibility() {
+    modernime::core::LearningSnapshot snap;
+    constexpr std::int64_t t = 1'700'000'000'000LL;
+    auto eligible = [&](std::string_view text, std::string_view py,
+                        std::string_view before, std::string_view after = "") {
+        return snap.nativePreferenceEvidence(text, py, before, after) ==
+            modernime::core::NativePreferenceEvidence::SingleUnmatched;
+    };
+    assertTrue(!eligible("权利", "quanli", "新合同，"), "no history is not a contrary observation");
+    snap.recordSelection("权利", "quanli", "公民享有，", "", t);
+    assertTrue(eligible("权利", "quanli", "新合同，"), "one unrelated contextual choice remains unconfirmed");
+    assertTrue(!eligible("权利", "quanli", "公民享有，"), "genuine context is protected");
+    assertTrue(!eligible("权利", "quanli", "仍然享有，"), "shared real text is protected");
+    assertTrue(!eligible("权利", "quanli", ""), "absent context never grants eligibility");
+    snap.recordSelection("权利", "quanli", "宪法规定，", "", t);
+    assertTrue(!eligible("权利", "quanli", "新合同，"), "repeated preference across contexts is protected");
+    using Evidence = modernime::core::NativePreferenceEvidence;
+    assertTrue(snap.nativePreferenceEvidence("权利", "quanli", "新合同，", "") ==
+                   Evidence::RepeatedIndependent,
+               "two lexically different contexts establish independent preference");
+    snap.recordSelection("审查", "shencha", "开展审查，", "", t);
+    snap.recordSelection("审查", "shencha", "继续开展审查，", "", t);
+    assertTrue(snap.nativePreferenceEvidence("审查", "shencha", "核对报表，", "") ==
+                   Evidence::Positive,
+               "overlapping actual textual context does not establish independent preference");
+    snap.recordSelection("发音", "fayin", "核对单词，", "", t);
+    assertTrue(!eligible("发音", "fayin", "核对单词；"), "same lexical cue survives a different pause");
+    snap.recordSelection("发音", "fayin", "核对单词；", "", t);
+    assertTrue(snap.nativePreferenceEvidence("发音", "fayin", "录制音频，", "") ==
+                   Evidence::Positive,
+               "punctuation changes alone do not create independent observations");
+
+    snap.recordSelection("公式", "gongshi", "", "", t);
+    assertTrue(!eligible("公式", "gongshi", "计算结果："), "generic preference is protected");
+    snap.recordSelection("工时", "gongshi", "统计报表：", "", t);
+    snap.recordNegativeFeedback("工时", "gongshi");
+    assertTrue(!eligible("工时", "gongshi", "计算结果："), "feedback is not discarded");
+    snap.recordSelection("公布", "gongbu", "，", "", t);
+    assertTrue(!eligible("公布", "gongbu", "公告："), "punctuation-only history is not a contextual choice");
+    snap.recordSelection("航线", "hangxian", "", "机场接驳", t);
+    assertTrue(eligible("航线", "hangxian", "", "港口出发"), "right-context mismatch is recognized");
+    assertTrue(!eligible("航线", "hangxian", "", "机场接驳"), "right-context match is protected");
+}
+
 void testNearbyContextWindowStillMatches() {
     const auto path = testPath("nearby-context.sqlite3");
     modernime::core::LearningStore store(path);
@@ -1717,6 +1799,8 @@ int main() {
     testCorruptedSelectionTimestampDoesNotOverflow();
     testPersistedLearningCountersSaturateAtMaximum();
     testMatchingContextRaisesCandidate();
+    testPunctuationOnlyContextIsNotEvidence();
+    testUnconfirmedContextPreferenceEligibility();
     testNearbyContextWindowStillMatches();
     testContextHistoryRemainsBoundedPerCandidate();
     testBaseNegativeFeedbackAppliesToContextualSelection();

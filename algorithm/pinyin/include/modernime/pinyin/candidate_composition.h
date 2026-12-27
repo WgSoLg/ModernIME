@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+namespace modernime::core { enum class NativePreferenceEvidence; }
+
 namespace modernime::pinyin {
 
 // Continued browsing appends new identities without moving published choices.
@@ -44,6 +46,8 @@ enum class MoveReason {
     DuplicateMerged,
     AmbiguityReadingAnnotated,
     AmbiguityRemainderAnnotated,
+    CorroboratedSegmentedAlternative,
+    CorroboratedFragmentRepair,
     ExplicitUserPin,
 };
 
@@ -91,6 +95,11 @@ struct CandidateCompositionInput {
     std::optional<core::CandidatePin> pinnedCandidate;
     bool calculatorEnabled = false;
     bool symbolSearchEnabled = false;
+    std::optional<core::CandidateIdentity> segmentedAlternative;
+    std::optional<core::CandidateIdentity> fragmentRepair;
+    // Request-local evidence from actual positive selections of an existing
+    // native path. No query when no corroborated reading is available.
+    std::function<core::NativePreferenceEvidence(const core::CandidateItem &)> nativePreferenceEvidence;
 };
 
 struct CandidateCompositionResult {
