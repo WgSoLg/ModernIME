@@ -10,6 +10,7 @@
 #include "modernime/core/learning_snapshot.h"
 #include "modernime/core/pinyin_match.h"
 #include "modernime/core/common_characters.h"
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -211,6 +212,163 @@ ContextDecoder::ContextDecoder(libime::PinyinContext &context, std::string_view 
         prefixCache->active = active_;
         prefixCache->initialized = true;
     }
+}
+
+// The primary and evidence models may tokenize the same pronunciation with
+// different boundaries. Consider only an existing complete native alternative
+// that repairs a compact run of primary single-character tokens. Re-score a
+// bounded, disputed word boundary; never synthesize a sentence or touch rank 1.
+std::optional<core::CandidateIdentity> ContextDecoder::segmentedAlternative() const {
+    const std::string_view raw = context_.userInput();
+    if (raw.size() < 8 || raw.size() > 56 ||
+        raw.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != raw.npos ||
+        evidenceModel_.languageModelFile() == model_.languageModelFile())
+        return {};
+    const auto &sentences = context_.candidates();
+    if (sentences.size() < 2) return {};
+
+    constexpr std::size_t maxGlyphs = 16, maxPaths = 16;
+    std::array<bool, maxGlyphs> single{};
+    const auto &first = sentences.front();
+    std::size_t glyphs = 0, run = 0, longest = 0;
+    for (const auto *node : first.sentence()) {
+        const auto n = fcitx::utf8::length(node->word());
+        if (glyphs + n > maxGlyphs) return {};
+        if (n == 1) { single[glyphs] = true; longest = std::max(longest, ++run); }
+        else run = 0;
+        glyphs += n;
+    }
+    if (longest < 3 || glyphs < 4) return {};
+    const auto reading = context_.candidateFullPinyin(0);
+    if (core::PinyinMatchPolicy::canonical(reading) != raw) return {};
+
+    // Offsets are Unicode glyph boundaries in the existing native text.
+    // The split never changes the glyphs or consumed pinyin.
+    const auto bounds = [glyphs](std::string_view text, auto &offsets) {
+        std::size_t pos = 0;
+        for (std::size_t i = 0; i < text.size(); ++i)
+            if ((static_cast<unsigned char>(text[i]) & 0xc0U) != 0x80U) {
+                if (pos == glyphs) return false;
+                offsets[pos++] = i;
+            }
+        if (pos != glyphs) return false;
+        offsets[pos] = text.size();
+        return true;
+    };
+    const auto firstText = first.toString();
+    std::array<std::size_t, maxGlyphs + 1> firstBounds{};
+    if (!bounds(firstText, firstBounds)) return {};
+
+    const auto score = [&](const libime::SentenceResult &sentence,
+                           std::size_t splitNode, std::size_t cut) {
+        auto state = evidenceModel_.beginState();
+        double sum = 0;
+        const auto add = [&](std::string_view word) {
+            libime::State out;
+            sum += evidenceModel_.score(state,
+                libime::WordNode(word, evidenceModel_.index(word)), out);
+            state = out;
+        };
+        for (std::size_t j = 0; j < sentence.sentence().size(); ++j) {
+            const std::string_view word = sentence.sentence()[j]->word();
+            if (j != splitNode) add(word);
+            else { add(word.substr(0, cut)); add(word.substr(cut)); }
+        }
+        libime::State out;
+        return sum + evidenceModel_.score(state,
+            libime::WordNode("</s>", evidenceModel_.endSentence()), out);
+    };
+
+    // No evidence scoring is undertaken unless there is a structurally
+    // plausible alternate boundary. Every candidate's unsplit score is
+    // still a competitor: a good intact reading must not be ignored.
+    struct Review {
+        std::size_t index;
+        std::size_t splitNode;
+        std::size_t cut;
+    };
+    std::vector<Review> reviews;
+    const auto n = std::min(maxPaths, sentences.size());
+    for (std::size_t i = 1; i < n; ++i) {
+        const auto &sentence = sentences[i];
+        if (first.score() - sentence.score() > 1.5) break;
+        // Most near-native readings contain only intact words or isolated
+        // characters. Reject them before constructing text or requesting
+        // evidence-model lookups. A possible disputed compound must cover a
+        // run made entirely of individual glyphs in the primary reading.
+        const auto &nodes = sentence.sentence();
+        if (nodes.empty() || !nodes.back() || !nodes.back()->to() ||
+            nodes.back()->to()->index() != raw.size()) continue;
+        std::size_t nativeOffset = 0;
+        bool spansFragment = false;
+        for (const auto *node : nodes) {
+            const auto next = nativeOffset + fcitx::utf8::length(node->word());
+            if (next > glyphs) break;
+            if (next-nativeOffset >= 2 && next-nativeOffset <= 4 &&
+                std::all_of(single.begin()+nativeOffset, single.begin()+next,
+                            [](bool v) { return v; })) {
+                spansFragment = true;
+                break;
+            }
+            nativeOffset = next;
+        }
+        if (!spansFragment) continue;
+        const auto text = sentence.toString();
+        std::array<std::size_t, maxGlyphs + 1> offsets{};
+        if (!bounds(text, offsets)) continue;
+        std::size_t start = glyphs, stop = 0, differences = 0;
+        for (std::size_t k = 0; k < glyphs; ++k) {
+            if (std::string_view(firstText).substr(firstBounds[k], firstBounds[k+1]-firstBounds[k]) ==
+                std::string_view(text).substr(offsets[k], offsets[k+1]-offsets[k])) continue;
+            if (!single[k]) { differences = 0; break; }
+            start = std::min(start, k);
+            stop = k + 1;
+            ++differences;
+        }
+        if (differences < 2 || differences > 4 || stop-start != differences ||
+            glyphs-differences < 2) continue;
+        std::size_t offset = 0;
+        for (std::size_t j = 0; j < sentence.sentence().size(); ++j) {
+            const std::string_view word = sentence.sentence()[j]->word();
+            const auto next = offset + fcitx::utf8::length(word);
+            if (next > glyphs) break;
+            if (offset >= start && next <= stop && next-offset >= 2) {
+                for (std::size_t k = offset+1; k < next; ++k) {
+                    const auto cut = offsets[k]-offsets[offset];
+                    const auto a = word.substr(0,cut), b = word.substr(cut);
+                    if (evidenceModel_.isUnknown(evidenceModel_.index(a),a) ||
+                        evidenceModel_.isUnknown(evidenceModel_.index(b),b)) continue;
+                    reviews.push_back({i,j,cut});
+                }
+            }
+            offset = next;
+        }
+    }
+    if (reviews.empty()) return {};
+
+    double best = -std::numeric_limits<double>::infinity(), runner = best;
+    std::optional<core::CandidateIdentity> alternate;
+    auto review = reviews.begin();
+    for (std::size_t i = 0; i < n; ++i) {
+        auto end = review;
+        while (end != reviews.end() && end->index == i) ++end;
+        if (context_.candidateFullPinyin(i) != reading) {
+            review = end;
+            continue;
+        }
+        const auto &sentence = sentences[i];
+        const auto base = score(sentence, maxGlyphs, 0);
+        auto change = base;
+        for (; review != end; ++review)
+            change = std::max(change, score(sentence, review->splitNode, review->cut));
+        if (change > best) {
+            runner = best; best = change; alternate.reset();
+            if (i != 0 && change > base)
+                alternate = core::CandidateIdentity{sentence.toString(), reading,
+                                    core::CommitCandidateRole::Chinese, raw.size()};
+        } else if (change > runner) runner = change;
+    }
+    return (std::isfinite(runner) && best - runner >= 0.65) ? alternate : std::nullopt;
 }
 
 double ContextDecoder::gain(const libime::SentenceResult &sentence) const {

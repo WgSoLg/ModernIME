@@ -292,6 +292,16 @@ esac
               "script installation must retain the explicit channel migration command");
         g_free(copied);
 
+        // A script install need not have a matching system package repository.
+        writeFile(root / "policy", "modernime:\n  Installed: (none)\n  Candidate: (none)\n");
+        query();
+        check(message() == "待检查" && nextStep().empty() &&
+                  std::string_view(gtk_button_get_label(GTK_BUTTON(button))) == "检查更新" &&
+                  detailsMessage().find("官方") != std::string::npos,
+              "script install without a local repository must offer an online check, not a failure");
+        check(!std::filesystem::exists(root / "online-queries"),
+              "opening the page must not contact the release service");
+
         writeFile(root / "channel", "channel=rpm\n");
         writeFile(root / "bin/dnf", R"sh(#!/bin/sh
 [ "$*" = '--cacheonly --setopt=*.repo_gpgcheck=0 -q info modernime' ] || exit 42
@@ -434,7 +444,10 @@ exec(sys.argv[2])
                   "native release note hyperlinks must retain their destination");
             g_free(uri);
         }
-        query();
+        page.refresh();
+        assert(waitUntil([button] { return gtk_widget_get_sensitive(button); }));
+        check(message() == "已是最新版本",
+              "returning to the page must preserve the confirmed official release status");
         check(std::string_view(gtk_label_get_label(GTK_LABEL(notes))) == markup,
               "returning to the page must not replace loaded official notes with package metadata");
 

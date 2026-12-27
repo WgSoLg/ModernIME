@@ -1,4 +1,5 @@
 #include "modernime/pinyin/pinyin_candidate_provider.h"
+#include "modernime/pinyin/candidate_diagnostics.h"
 
 #include "modernime/core/pinyin_match.h"
 #include "native_pinyin_test_baseline.h"
@@ -10,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include <unistd.h>
@@ -148,6 +150,288 @@ void testFrequentSentencesAndPartialSelection(
                "ambiguous request input is accepted");
     assertTrue(indexOf(provider.page(), "能不能帮我看下") < 3,
                "semantic ambiguous request is in the top three");
+}
+
+// Confirmed short left windows may be reused only during an unchanged
+// active composition. Reuse may never cross surrounding-text or dictionary
+// publication boundaries, and must not change the selected identity.
+void testFragmentWindowReuseBoundaries(
+    const std::filesystem::path &isolatedDictionary) {
+    namespace pinyin = modernime::pinyin;
+    pinyin::PinyinDataPaths paths;
+    paths.extensionDictionary = MODERNIME_PINYIN_KNOWLEDGE_BUILD_BINARY;
+    const auto dictionary = isolatedDictionary.parent_path() / "fragment-window-user.txt";
+    paths.userDictionary = dictionary.string();
+    paths.learningStore = (isolatedDictionary.parent_path() / "fragment-window.sqlite3").string();
+    pinyin::PinyinProviderOptions options;
+    auto shared = pinyin::PinyinCandidateProvider::createSharedResources(paths, options);
+    pinyin::PinyinCandidateProvider provider(shared, options);
+    provider.setDiagnosticsEnabled(true);
+    auto reused = [&] {
+        return provider.diagnostics() && provider.diagnostics()->fragmentLeftWindowReused;
+    };
+    auto checkFirst = [&](std::string_view expected) {
+        assertTrue(!provider.page().items.empty() && provider.page().items.front().text == expected,
+                   "fragment confirmation preserves the first candidate");
+    };
+    constexpr auto before = "突然之间，";
+    constexpr auto first = "youjimiaode";
+    provider.setContext(before, "");
+    assertTrue(provider.append(first), "first fragment input accepted");
+    checkFirst("有几秒的");
+    assertTrue(!reused(), "first left window is independently decoded");
+    assertTrue(provider.append("a"), "fragment continuation accepted");
+    checkFirst("有几秒的啊");
+    assertTrue(reused(), "same unique left window may reuse the confirmed decode");
+
+    provider.reset();
+    provider.setContext(before, "");
+    assertTrue(provider.append(first), "new composition accepted");
+    assertTrue(!reused(), "reset invalidates the left window");
+    provider.resetCommitHistory();
+    provider.setContext(before, "");
+    assertTrue(provider.append("a"), "append after context lifecycle reset accepted");
+    checkFirst("有几秒的啊");
+    assertTrue(!reused(), "commit-history reset invalidates the left window");
+
+    provider.reset();
+    provider.setContext(before, "");
+    assertTrue(provider.append(first), "before shared dictionary reload");
+    {
+        std::ofstream file(dictionary);
+        file << "qian'dao\t签到\t100\n";
+        assertTrue(file.good(), "isolated dictionary written");
+    }
+    assertTrue(pinyin::PinyinCandidateProvider::reloadUserDictionary(shared),
+               "shared dictionary generation changed");
+    assertTrue(provider.append("a"), "append after shared dictionary reload");
+    checkFirst("有几秒的啊");
+    assertTrue(!reused(), "shared dictionary publication invalidates left-window evidence");
+
+    provider.reset();
+    provider.setContext(before, "");
+    assertTrue(provider.append(first), "before left-context change");
+    provider.setContext("测试计时，", "");
+    assertTrue(provider.append("a"), "append after left-context change");
+    assertTrue(!reused(), "surrounding text transition invalidates the left window");
+
+    provider.reset();
+    provider.setContext(before, "");
+    assertTrue(provider.append(first), "before a privacy boundary");
+    provider.setContextLearningEnabled(false);
+    assertTrue(provider.append("a"), "append without contextual permission");
+    assertTrue(!reused(), "a disabled contextual session never reuses a left window");
+}
+
+// An ambiguous cold temporal reading must be accessible without writing a
+// personal word or replacing a legitimate homophone chosen with Space.
+void testDurationInterpretationIsReachable(
+    const std::filesystem::path &isolatedDictionary) {
+    auto provider = makeProvider(isolatedDictionary);
+    for (const auto &[raw, target] : std::vector<std::pair<std::string, std::string>>{
+             {"youjimiaodeshunjian", "有几秒的瞬间"},
+             {"youjimiaodeyanchi", "有几秒的延迟"}}) {
+        provider.reset();
+        assertTrue(provider.append(raw), "temporal full-pinyin input accepted");
+        const auto index = indexOf(provider.page(), target);
+        assertTrue(index < 3, "temporal alternative is within the first three");
+        assertTrue(provider.select(index) && provider.page().rawInput.empty(),
+                   "duration selection consumes the complete reading");
+    }
+    // No previous selection. Use a fresh, isolated profile as in a normal
+    // first installation; the earlier helper deliberately opts out of context.
+    {
+        modernime::pinyin::PinyinDataPaths paths;
+        paths.extensionDictionary = MODERNIME_PINYIN_KNOWLEDGE_BUILD_BINARY;
+        paths.userDictionary = isolatedDictionary.string();
+        paths.learningStore = (isolatedDictionary.parent_path() / "fragment-empty.sqlite3").string();
+        modernime::pinyin::PinyinProviderOptions options;
+        modernime::pinyin::PinyinCandidateProvider fresh(paths, options);
+        for (const auto &[before, target] : std::vector<std::pair<std::string, std::string>>{
+                 {"测试计时，", "有几秒的瞬间"}, {"", "有几秒的瞬间"},
+                 {"既短暂、", "又极妙的瞬间"},
+                 {"更换设备时，", "有几秒的瞬间"}, // weak cue across a pause
+                 {"更换设备时", "又极妙的瞬间"},  // adjacency stays authoritative
+                 {"既朴素，", "又极妙的瞬间"}}) {
+            fresh.reset();
+            fresh.setContext(before, "");
+            assertTrue(fresh.append("youjimiaodeshunjian"), "cold full sentence accepted");
+            assertTrue(indexOf(fresh.page(), target) == 0,
+                       "conflicting cold interpretations respect overlapping text and context");
+        }
+        fresh.setContextLearningEnabled(false);
+        fresh.reset();
+        fresh.setContext("既短暂、", "");
+        assertTrue(fresh.append("youjimiaodeshunjian") &&
+                   fresh.page().items.front().text == "又极妙的瞬间",
+                   "without contextual permission the original ambiguous first choice survives");
+    }
+    // "一秒" and "疫苗" are both pronounced yi'miao. The fallback must
+    // not force the duration above a good lexical reading of the same keys.
+    provider.reset();
+    assertTrue(provider.append("zhixuyaoyimiao"), "homophone control accepted");
+    const auto medical = indexOf(provider.page(), "只需要疫苗");
+    const auto second = indexOf(provider.page(), "只需要一秒");
+    assertTrue(medical < provider.page().items.size() && second < provider.page().items.size(),
+               "both temporal and medical interpretations retain distinct identities");
+    assertTrue(medical == 0, "an intact competing lexical reading is not displaced");
+    assertTrue(provider.select(medical) && provider.page().rawInput.empty(),
+               "medical interpretation commits the complete reading");
+
+}
+
+// A structural alternate is a suggestion among native existing identities,
+// not permission to reorder orthogonal high confidence cold readings.
+void testNativeBoundaryAlternativeProtections(
+    const std::filesystem::path &isolatedDictionary) {
+    auto provider = makeProvider(isolatedDictionary);
+    // Diverse cold whole-word and long/split pronunciations (including keys
+    // unrelated to the original time-measure examples).
+    for (const auto &[input, expected, reachable] :
+         std::vector<std::tuple<std::string, std::string, std::string>>{
+             {"shijian", "时间", "事件"},
+             {"chaoshishangpin", "超市商品", ""},
+             {"weixinyuyin", "微信语音", "微信"},
+             {"youjihangdaima", "有几行代码", "有几"},
+             {"youjijianwenjian", "有几件文件", "有几间文件"},
+             {"qingbangwobadiannaoshangmianzhengzaidakaidesuoyouwenjianquanbubaocun",
+              "请帮我把电脑上面正在打开的所有文件全部保存", ""}}) {
+        provider.reset();
+        for (const auto key : input)
+            assertTrue(provider.append(std::string(1, key)),
+                       "each cold reading keystroke is accepted");
+        const auto page = provider.page();
+        assertTrue(!page.items.empty() && page.items.front().text == expected,
+                   "the original cold first candidate is preserved");
+        if (!reachable.empty())
+            assertTrue(indexOf(page, reachable) < 9,
+                       "the original whole-word or sentence is still reachable");
+    }
+}
+
+void testRepeatedDurationDoesNotHijackUnrelatedContext(
+    const std::filesystem::path &isolatedDictionary) {
+    modernime::pinyin::PinyinDataPaths paths;
+    paths.extensionDictionary = MODERNIME_PINYIN_KNOWLEDGE_BUILD_BINARY;
+    paths.userDictionary = isolatedDictionary.string();
+    paths.learningStore = (isolatedDictionary.parent_path() / "duration-warm.sqlite3").string();
+    modernime::pinyin::PinyinCandidateProvider provider(paths, {});
+    const auto compose = [&](std::string_view before, std::string_view raw) {
+        provider.reset();
+        provider.setContext(before, "");
+        for (char key : raw) {
+            assertTrue(provider.append(std::string_view(&key, 1)), "sequential contextual typing accepted");
+        }
+    };
+    for (const auto &[before, raw, target, firstRequired] :
+         std::vector<std::tuple<std::string, std::string, std::string, bool>>{
+             {"这是一个计时测试，", "youjimiaodeshunjian", "有几秒的瞬间", true},
+             {"这是一个计时测试，", "youjimiaodeshunjan", "有几秒的瞬间", true},
+             {"刚按了开关，", "youjimiaodetingdun", "有几秒的停顿", false},
+             {"突然之间，", "youjimiaodeanjing", "有几秒的安静", true}}) {
+        compose(before, raw);
+        assertTrue(indexOf(provider.page(), target) < (firstRequired ? 1U : 3U),
+                   "existing duration choice remains first or within the supported first three");
+        // Reproduce actual default commits, without fixing a currently
+        // imperfect first choice as the expected answer in the fixture.
+        assertTrue(provider.select(0) && provider.page().rawInput.empty(),
+                   "actual default selection consumes the entire warmup input");
+        assertTrue(provider.flush(), "warmup learning is visible");
+    }
+    compose("那是一个既荒诞，", "youjimiaodeshunjian");
+    assertTrue(provider.page().items.front().text == "又极妙的瞬间",
+               "a shared comma alone cannot move the recently learned duration above a different context");
+    assertTrue(provider.select(0) && provider.page().rawInput.empty(),
+               "unrelated homophone completes the correct full selection");
+    compose("这是一个计时测试，", "youjimiaodeshunjian");
+    assertTrue(provider.page().items.front().text == "有几秒的瞬间",
+               "the matching learned context still selects the intended duration");
+}
+
+
+void testConflictingHomophoneAcrossContexts(const std::filesystem::path &isolatedDictionary) {
+    modernime::pinyin::PinyinDataPaths paths;
+    paths.extensionDictionary = MODERNIME_PINYIN_KNOWLEDGE_BUILD_BINARY;
+    paths.userDictionary = isolatedDictionary.string();
+    paths.learningStore = (isolatedDictionary.parent_path() / "conflicting-homophone.sqlite3").string();
+    modernime::pinyin::PinyinCandidateProvider provider(paths, {});
+    const auto compose = [&](std::string_view before, std::string_view raw) {
+        provider.reset();
+        provider.setContext(before, "");
+        for (char key : raw) assertTrue(provider.append(std::string_view(&key, 1)), "sequential contextual typing");
+    };
+    compose("钟声过后，", "youjimiaodetingdun");
+    assertTrue(provider.select(0) && provider.flush(), "first warmup");
+    compose("录像中间，", "youjimiaodeshunjian");
+    assertTrue(provider.select(0) && provider.flush(), "second warmup");
+    compose("大家屏住呼吸，", "youjimiaodeanjing");
+    assertTrue(provider.select(0) && provider.flush(), "third warmup");
+    compose("画家捕捉到既古怪，", "youjimiaodeshunjian");
+    assertTrue(provider.page().items.front().text == "又极妙的瞬间", "unrelated interpretation preserved");
+    assertTrue(provider.select(0) && provider.flush(), "other interpretation learned");
+    provider.setDiagnosticsEnabled(true);
+    compose("切换镜头时，", "youjimiaodeshunjian");
+    if (provider.page().items.front().text != "有几秒的瞬间") {
+        const auto *diag = provider.diagnostics();
+        std::cerr << "front: " << provider.page().items.front().text << '\n';
+        for (const auto &c : diag->scored) {
+            if(c.text == "有几秒的瞬间" || c.text == "又极妙的瞬间")
+                std::cerr << c.text << " learning=" << c.learning_boost << " context=" << c.context_bonus
+                          << " lm=" << c.language_context_bonus << " native=" << c.source_index
+                          << " score=" << c.final_score() << " lexical=" << c.is_lexical << '\n';
+        }
+    }
+    assertTrue(provider.page().items.front().text == "有几秒的瞬间",
+               "weak contradictory history must not disable corroborated decoding in a fresh context");
+    compose("画家捕捉到既古怪，", "youjimiaodeshunjian");
+    assertTrue(provider.page().items.front().text == "又极妙的瞬间", "genuine earlier context remains protected");
+    assertTrue(provider.select(0) && provider.flush(), "matching repeated preference confirmed");
+    compose("切换镜头时，", "youjimiaodeshunjian");
+    assertTrue(provider.page().items.front().text == "又极妙的瞬间",
+               "fragment repair does not bypass an established opposite preference");
+}
+
+void testExplicitAlternativeAcrossContexts(const std::filesystem::path &isolatedDictionary) {
+    modernime::pinyin::PinyinDataPaths paths;
+    paths.extensionDictionary = MODERNIME_PINYIN_KNOWLEDGE_BUILD_BINARY;
+    paths.userDictionary = isolatedDictionary.string();
+    paths.learningStore = (isolatedDictionary.parent_path() / "explicit-alternative.sqlite3").string();
+    modernime::pinyin::PinyinCandidateProvider provider(paths, {});
+    const auto compose = [&](std::string_view before, std::string_view raw) {
+        provider.reset();
+        provider.setContext(before, "");
+        for (char key : raw) assertTrue(provider.append(std::string_view(&key, 1)), "contextual typing");
+    };
+    compose("钟声过后，", "youjimiaodetingdun");
+    assertTrue(provider.select(0) && provider.flush(), "first warmup");
+    compose("录像中间，", "youjimiaodeshunjian");
+    assertTrue(provider.page().items.front().text == "有几秒的瞬间", "initial interpretation");
+    assertTrue(provider.select(0) && provider.flush(), "second warmup");
+    compose("大家屏住呼吸，", "youjimiaodeanjing");
+    assertTrue(provider.select(0) && provider.flush(), "third warmup");
+    compose("画家捕捉到既古怪，", "youjimiaodeshunjian");
+    assertTrue(provider.page().items.front().text == "又极妙的瞬间", "native contrary reading retained");
+    const auto chosen = indexOf(provider.page(), "有几秒的瞬间");
+    assertTrue(chosen > 0 && chosen < provider.page().items.size(), "alternate interpretation explicitly selectable");
+    assertTrue(provider.select(chosen) && provider.page().rawInput.empty() && provider.flush(),
+               "explicit full alternative selection reaches learning");
+    compose("切换镜头时，", "youjimiaodeshunjian");
+    std::cerr << "explicit alternative initial rank=" << chosen << " next winner=" << provider.page().items.front().text << '\n';
+    assertTrue(provider.page().items.front().text == "有几秒的瞬间",
+               "repeated contextual choice is not barred by its learned source in a fresh context");
+    assertTrue(chosen < 3, "corroborated alternate reading is visible without page search");
+
+    provider.setDiagnosticsEnabled(true);
+    provider.onNegativeFeedback("有几秒的瞬间", "you'ji'miao'de'shun'jian");
+    assertTrue(provider.flush(), "feedback reaches the immutable learning snapshot");
+    compose("切换镜头时，", "youjimiaodeshunjian");
+    assertTrue(provider.page().items.front().text != "有几秒的瞬间",
+               "a negatively rated repeated reading cannot use the native-history exception");
+    provider.setContextLearningEnabled(false);
+    compose("录像中间，", "youjimiaodeshunjian");
+    for (const auto &move : provider.diagnostics()->moves)
+        assertTrue(move.reason != modernime::pinyin::MoveReason::CorroboratedFragmentRepair,
+                   "disabled context cannot grant the fragment history exception");
 }
 
 void testOfflineFuzzyTypoAndAbbreviationRecovery(
@@ -683,6 +967,12 @@ int main() {
     testQualityProviderIgnoresAccountDictionary(
         environment.isolatedDictionary());
     testFrequentSentencesAndPartialSelection(environment.isolatedDictionary());
+    testFragmentWindowReuseBoundaries(environment.isolatedDictionary());
+    testDurationInterpretationIsReachable(environment.isolatedDictionary());
+    testRepeatedDurationDoesNotHijackUnrelatedContext(environment.isolatedDictionary());
+    testConflictingHomophoneAcrossContexts(environment.isolatedDictionary());
+    testNativeBoundaryAlternativeProtections(environment.isolatedDictionary());
+    testExplicitAlternativeAcrossContexts(environment.isolatedDictionary());
     testOfflineFuzzyTypoAndAbbreviationRecovery(
         environment.isolatedDictionary());
     testEnglishDefinitionQualityScenarios(environment.isolatedDictionary());

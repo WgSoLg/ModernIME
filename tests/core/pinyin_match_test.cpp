@@ -67,6 +67,34 @@ int main() {
 
     testTrustedAbbreviationOrderIsIndependentOfInputOrder();
 
+    // Equal readings share pure matching, never a decoder's authoritative
+    // override, and no prior request can reuse a stale spelling result.
+    {
+        std::vector<CandidateScore> homophones{
+            {0, "机构", "ji'gou", 0.0F},
+            {1, "鸡狗", "ji'gou", 0.0F},
+            {2, "机购", "ji'gou", 0.0F},
+            {3, "击鼓", "ji'gu", 0.0F},
+        };
+        homophones[0].decoded_match_priority = 0;
+        homophones[2].decoded_match_priority = 1;
+        CandidateRanker::rank("jigou", homophones);
+        assertTrue(homophones[0].match_priority == 0 &&
+                       homophones[1].match_priority == 2 &&
+                       homophones[2].match_priority == 1,
+                   "same reading does not share decoder overrides");
+        CandidateRanker::rank("jg", homophones);
+        assertTrue(homophones[0].match_priority == 0 &&
+                       homophones[1].match_priority == 1 &&
+                       homophones[2].match_priority == 1,
+                   "new input computes rather than using previous request match");
+        CandidateRanker::rank("jigu", homophones);
+        assertTrue(homophones[3].match_priority == 2 &&
+                       homophones[1].match_priority ==
+                           PinyinMatchPolicy::priority("jigu", "ji'gou"),
+                   "different readings still use their own spelling evidence");
+    }
+
     for (const auto input : {"zdaili", "zidli", "zidail", "z'dai'li", "zi'd'li"}) {
         assertTrue(PinyinMatchPolicy::priority(input, "zi'dai'li") == 1,
                    "full syllables and initials may be mixed without losing abbreviation priority");

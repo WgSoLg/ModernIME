@@ -213,7 +213,9 @@ public:
     GtkWidget *widget() const { return page; }
 
     void refresh() {
-        if (nativePhase != NativePhase::None) return;
+        // Navigation reads local metadata only; do not replace a confirmed
+        // official result with a weaker source. The online button stays live.
+        if (nativePhase != NativePhase::None || lastStatus.checkedOnline) return;
         focusCopyWhenReady = false;
         startCheck();
     }

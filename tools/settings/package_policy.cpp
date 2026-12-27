@@ -326,6 +326,30 @@ PacmanSiResult parsePacmanSiOutput(std::string_view text, bool truncated) {
     return res;
 }
 
+bool localPackageProbeFailed(const CommandResult &result,
+                             PackageManagerKind manager, bool hasRemoteRepo) {
+    if (result.state != CommandState::Exited || result.timedOut ||
+        result.stdoutTruncated || result.stderrTruncated) return true;
+    const auto diagnostic = trim(result.stderrText);
+    if (result.exitStatus == 0) {
+        // APT normally returns success with no candidate. If a no-candidate
+        // query also reports a cache/configuration error, it is not clean
+        // absence, even when a package tool returns zero.
+        return !hasRemoteRepo && !diagnostic.empty();
+    }
+    if (hasRemoteRepo || result.exitStatus != 1 || !trim(result.stdoutText).empty())
+        return true;
+    // ProcessRunner fixes LC_ALL/LANG to C. Match the COMPLETE diagnostic,
+    // never a substring: pacman can report a missing/corrupt database and
+    // append the same absence line, which is a genuine query failure.
+    if (manager == PackageManagerKind::Dnf)
+        return diagnostic != "Error: No matching Packages to list" &&
+               diagnostic != "No matching packages to list";
+    if (manager == PackageManagerKind::Pacman)
+        return diagnostic != "error: package 'modernime' was not found";
+    return true;
+}
+
 bool parseTrustedMetadata(std::string_view content, UpdateStatus &status) {
     if (content.empty()) {
         return false;
@@ -381,7 +405,8 @@ std::string detectInstallChannelFromContent(std::string_view content) {
     return "unknown";
 }
 
-void evaluateUpdateDecision(UpdateStatus &status, bool queryTruncated, bool queryFailed) {
+void evaluateUpdateDecision(UpdateStatus &status, bool queryTruncated, bool queryFailed,
+                            bool hasRemoteRepo) {
     status.checked = true;
 
     if (status.manager == PackageManagerKind::Dnf) {
@@ -432,7 +457,16 @@ void evaluateUpdateDecision(UpdateStatus &status, bool queryTruncated, bool quer
         return;
     }
 
-    if (queryFailed || status.candidateVersion.empty() || status.candidateVersion == "(none)") {
+    // A user-prefix install does not require a system repository. An empty
+    // local probe did not check the official release or encounter a network error.
+    if (status.installChannel == "script" && !queryFailed && !hasRemoteRepo) {
+        status.checked = false;
+        status.candidateVersion.clear();
+        status.statusMessage = "用户目录安装不需要系统软件源。点击“检查更新”可查询官方版本。";
+        return;
+    }
+
+    if (queryFailed || !hasRemoteRepo || status.candidateVersion.empty() || status.candidateVersion == "(none)") {
         status.offlineOrUnreachable = true;
         status.cacheMayBeStale = false;
         status.updateAvailable = false;

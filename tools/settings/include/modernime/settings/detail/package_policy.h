@@ -42,10 +42,15 @@ std::string parseAptShowDescription(std::string_view text, bool truncated = fals
 DnfInfoResult parseDnfInfoOutput(std::string_view text, bool truncated = false);
 PacmanSiResult parsePacmanSiOutput(std::string_view text, bool truncated = false);
 
+// DNF/Pacman indicate a clean absent package with an explicit nonzero
+// diagnostic; preserve all other query failures, including incomplete caches.
+bool localPackageProbeFailed(const CommandResult &result,
+                             PackageManagerKind manager, bool hasRemoteRepo);
 bool parseTrustedMetadata(std::string_view content, UpdateStatus &status);
 std::string detectInstallChannelFromContent(std::string_view content);
 
-void evaluateUpdateDecision(UpdateStatus &status, bool queryTruncated, bool queryFailed);
+void evaluateUpdateDecision(UpdateStatus &status, bool queryTruncated, bool queryFailed,
+                            bool hasRemoteRepo = true);
 
 std::string buildFallbackCommand(PackageManagerKind manager, PackageOperationKind opKind);
 std::vector<std::string> buildRefreshCacheArgv(PackageManagerKind manager,

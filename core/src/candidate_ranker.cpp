@@ -18,10 +18,21 @@ CandidateRanker::rank(std::string_view userInput,
     const std::size_t fullConsumedBytes = expectedConsumedBytes.value_or(userInput.size());
     std::vector<std::size_t> order(candidates.size());
     std::iota(order.begin(), order.end(), 0);
+    // Matching is pure for a fixed input and complete candidate reading.
+    // Share only within this rank request; do not cache any ranking, learning
+    // or candidate identity across edits. Decoder-supplied matches are
+    // authoritative and must never evaluate the fallback eagerly.
+    std::unordered_map<std::string_view, int> computedPriorities;
     for (auto &candidate : candidates) {
-        candidate.match_priority =
-            candidate.decoded_match_priority.value_or(
-                PinyinMatchPolicy::priority(userInput, candidate.full_pinyin));
+        if (candidate.decoded_match_priority) {
+            candidate.match_priority = *candidate.decoded_match_priority;
+        } else {
+            const auto [cached, inserted] =
+                computedPriorities.try_emplace(candidate.full_pinyin, 0);
+            if (inserted)
+                cached->second = PinyinMatchPolicy::priority(userInput, candidate.full_pinyin);
+            candidate.match_priority = cached->second;
+        }
         candidate.stability_bonus = 0.0;
         candidate.decoder_bonus = 0.0;
     }

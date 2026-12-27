@@ -518,7 +518,6 @@ UpdateStatus UpdateController::checkForUpdates(const Environment &environment) {
 
         const auto policyOut = detail::runCommand(policySpec);
         const bool queryTruncated = policyOut.stdoutTruncated || policyOut.stderrTruncated;
-        const bool queryFailed = (policyOut.state != detail::CommandState::Exited || policyOut.exitStatus != 0);
 
         if (queryTruncated) {
             detail::evaluateUpdateDecision(status, true, false);
@@ -553,7 +552,9 @@ UpdateStatus UpdateController::checkForUpdates(const Environment &environment) {
             }
         }
 
-        detail::evaluateUpdateDecision(status, false, queryFailed || !policyRes.hasRemoteRepo);
+        detail::evaluateUpdateDecision(status, false,
+            detail::localPackageProbeFailed(policyOut, status.manager, policyRes.hasRemoteRepo),
+            policyRes.hasRemoteRepo);
         return status;
     }
 
@@ -575,7 +576,6 @@ UpdateStatus UpdateController::checkForUpdates(const Environment &environment) {
 
         const auto infoOut = detail::runCommand(infoSpec);
         const bool queryTruncated = infoOut.stdoutTruncated || infoOut.stderrTruncated;
-        const bool queryFailed = (infoOut.state != detail::CommandState::Exited || infoOut.exitStatus != 0);
 
         if (queryTruncated) {
             detail::evaluateUpdateDecision(status, true, false);
@@ -594,7 +594,9 @@ UpdateStatus UpdateController::checkForUpdates(const Environment &environment) {
             }
         }
 
-        detail::evaluateUpdateDecision(status, false, queryFailed || !dnfRes.hasRemoteRepo);
+        detail::evaluateUpdateDecision(status, false,
+            detail::localPackageProbeFailed(infoOut, status.manager, dnfRes.hasRemoteRepo),
+            dnfRes.hasRemoteRepo);
         return status;
     }
 
@@ -612,7 +614,6 @@ UpdateStatus UpdateController::checkForUpdates(const Environment &environment) {
 
         const auto infoOut = detail::runCommand(infoSpec);
         const bool queryTruncated = infoOut.stdoutTruncated || infoOut.stderrTruncated;
-        const bool queryFailed = (infoOut.state != detail::CommandState::Exited || infoOut.exitStatus != 0);
 
         if (queryTruncated) {
             detail::evaluateUpdateDecision(status, true, false);
@@ -631,17 +632,20 @@ UpdateStatus UpdateController::checkForUpdates(const Environment &environment) {
             }
         }
 
-        detail::evaluateUpdateDecision(status, false, queryFailed || !pacRes.hasRemoteRepo);
+        detail::evaluateUpdateDecision(status, false,
+            detail::localPackageProbeFailed(infoOut, status.manager, pacRes.hasRemoteRepo),
+            pacRes.hasRemoteRepo);
         return status;
     }
 
-    detail::evaluateUpdateDecision(status, false, true);
+    detail::evaluateUpdateDecision(status, false, false, false);
     return status;
 }
 
 UpdateStatus UpdateController::checkOnlineRelease(const Environment &environment) {
     // 保留本机安装渠道及其升级命令；在线发布信息不代表软件包已安装。
     UpdateStatus status = checkForUpdates(environment);
+    status.checked = true; // This time the user actually requested the official release.
     status.updateAvailable = false;
     status.cacheMayBeStale = false;
     status.candidateVersion.clear();
