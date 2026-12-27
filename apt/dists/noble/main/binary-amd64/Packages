@@ -1,16 +1,16 @@
 Package: modernime
-Version: 0.2.25
+Version: 0.2.26
 Architecture: amd64
 Maintainer: ModernIME Maintainers <WgSoLg@users.noreply.github.com>
-Installed-Size: 61498
+Installed-Size: 61600
 Depends: fcitx5 (>= 5.0.14), libime-bin (>= 1.0.11) | libimecore0 (>= 1.0.11) | libimecore0t64 (>= 1.0.11), libgtk-3-0 (>= 3.24.0) | libgtk-3-0t64 (>= 3.24.0), libpango-1.0-0 (>= 1.44.0), libcairo2 (>= 1.16.0), libsqlite3-0 (>= 3.31.0), liblmdb0 (>= 0.9.24), python3 (>= 3.10), coreutils, ca-certificates, libc-bin, libatk1.0-0t64 (>= 1.12.4), libc6 (>= 2.38), libcairo2 (>= 1.14.0), libfcitx5config6 (>= 5.1.7), libfcitx5core7 (>= 5.1.7), libfcitx5utils2 (>= 5.1.7), libgcc-s1 (>= 3.0), libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0t64 (>= 2.79.0), libgtk-3-0t64 (>= 3.23.0), libimecore0 (>= 1.1.5), libimepinyin0 (>= 1.1.5), liblmdb0 (>= 0.9.17), libpango-1.0-0 (>= 1.50.3), libpangocairo-1.0-0 (>= 1.14.0), libsqlite3-0 (>= 3.6.11), libstdc++6 (>= 13.1)
 Recommends: fcitx5-chinese-addons, libime-data, libime-data-language-model
 Suggests: fcitx5-config-qt
-Filename: pool/noble/main/m/modernime/modernime_0.2.25_amd64.deb
-Size: 46169636
-MD5sum: c2cfd8695c6cb503664bcece4d3c0e7d
-SHA1: 3c72bf96a330df2fc1fc478399004dfd8317d834
-SHA256: c2eb68ddfc0c1d3a7d1ffbb240186a8ad35fde1d2e5b4931cff5e6df413a5b23
+Filename: pool/noble/main/m/modernime/modernime_0.2.26_amd64.deb
+Size: 46211700
+MD5sum: 64ad2346ef9c14aa5f49f24895c3abe1
+SHA1: 8ca22356c509617b8b9246a096e06cf6e62643d9
+SHA256: d85ac03f570e4278740c200481557746943382e30fc368eff4404068878dfd8a
 Section: utils
 Priority: optional
 Homepage: https://github.com/WgSoLg/ModernIME
